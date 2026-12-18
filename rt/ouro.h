@@ -6,8 +6,10 @@
  * overpunched on the last byte the GnuCOBOL way: 0x70 + digit when negative
  * ('p'..'y').
  *
- * Arithmetic is in 64-bit integers and checks every step for overflow, so an
- * intermediate result past 18 digits stops the run instead of wrapping.
+ * Integer arithmetic is in 64-bit integers and checks every step for
+ * overflow, so an intermediate result past 18 digits stops the run instead of
+ * wrapping. Arithmetic with decimal places runs on 38-digit scaled integers
+ * (see "decimal arithmetic" below).
  */
 #ifndef OURO_H
 #define OURO_H
@@ -122,6 +124,239 @@ static rtn rt_neg(rtn a)
     return rt_sub(0, a);
 }
 
+/* ---- decimal arithmetic ----
+ *
+ * A decimal value is an integer v and a scale s >= 0, worth v / 10^s, with
+ * |v| < 10^38. Arithmetic that touches an item or literal with decimal
+ * places, a quotient that feeds more arithmetic, or an exponent runs on
+ * these. When a result needs more than 38 digits, fractional digits are cut
+ * (toward zero) to make room; an integer part past 38 digits stops the run.
+ * A quotient keeps about 20 significant digits. GnuCOBOL keeps more, so the
+ * two can differ in the last places of a long chain of divisions.
+ */
+
+typedef __int128 rtw;
+typedef struct { rtw v; int s; } rtd;
+#define RT_DMAX 38
+
+static rtw rt_p10t[RT_DMAX + 1];
+
+static rtw rt_p10(int k)
+{
+    if (!rt_p10t[0]) {
+        int i;
+        rt_p10t[0] = 1;
+        for (i = 1; i <= RT_DMAX; i++)
+            rt_p10t[i] = rt_p10t[i - 1] * 10;
+    }
+    return rt_p10t[k];
+}
+
+/* how many digits |v| has; 0 has none */
+static int rt_ddigs(rtw v)
+{
+    int n = 0;
+    if (v < 0)
+        v = -v;
+    while (n <= RT_DMAX && v >= rt_p10(n))
+        n++;
+    return n;
+}
+
+static rtd rt_dk(rtn v, int s)
+{
+    rtd r;
+    r.v = v;
+    r.s = s;
+    return r;
+}
+
+/* drop k fractional digits, toward zero */
+static void rt_dcut(rtd *a, int k)
+{
+    a->v = k > RT_DMAX ? 0 : a->v / rt_p10(k);
+    a->s -= k;
+}
+
+/* bring a back under 38 digits and 38 decimal places, and s up to 0 */
+static rtd rt_dfit(rtd a)
+{
+    while (a.s < 0) {
+        if (rt_ddigs(a.v) >= RT_DMAX)
+            rt_fatal("intermediate result exceeds 38 digits");
+        a.v *= 10;
+        a.s++;
+    }
+    if (a.s > RT_DMAX)
+        rt_dcut(&a, a.s - RT_DMAX);
+    while (rt_ddigs(a.v) > RT_DMAX) {
+        if (a.s <= 0)
+            rt_fatal("intermediate result exceeds 38 digits");
+        rt_dcut(&a, 1);
+    }
+    return a;
+}
+
+/* give a and b the same scale: raise the smaller one as far as it goes,
+   then cut the other down to it */
+static void rt_dalign(rtd *a, rtd *b)
+{
+    rtd *lo, *hi;
+    int k, room;
+    if (a->s == b->s)
+        return;
+    lo = a->s < b->s ? a : b;
+    hi = lo == a ? b : a;
+    k = hi->s - lo->s;
+    room = lo->v ? RT_DMAX - rt_ddigs(lo->v) : k;
+    if (room > k)
+        room = k;
+    if (room < 0)
+        room = 0;
+    lo->v *= rt_p10(room);
+    lo->s += room;
+    if (hi->s > lo->s)
+        rt_dcut(hi, hi->s - lo->s);
+}
+
+static rtd rt_dadd(rtd a, rtd b)
+{
+    rtd r;
+    rt_dalign(&a, &b);
+    while (__builtin_add_overflow(a.v, b.v, &r.v)) {
+        if (a.s <= 0)
+            rt_fatal("intermediate result exceeds 38 digits");
+        rt_dcut(&a, 1);
+        rt_dcut(&b, 1);
+    }
+    r.s = a.s;
+    return rt_dfit(r);
+}
+
+static rtd rt_dneg(rtd a)
+{
+    a.v = -a.v;
+    return a;
+}
+
+static rtd rt_dsub(rtd a, rtd b)
+{
+    return rt_dadd(a, rt_dneg(b));
+}
+
+static rtd rt_dmul(rtd a, rtd b)
+{
+    rtd r;
+    while (rt_ddigs(a.v) + rt_ddigs(b.v) > RT_DMAX) {
+        rtd *c = a.s > b.s || (a.s == b.s && rt_ddigs(a.v) >= rt_ddigs(b.v))
+                 ? &a : &b;
+        if (c->s <= 0)
+            rt_fatal("intermediate result exceeds 38 digits");
+        rt_dcut(c, 1);
+    }
+    r.v = a.v * b.v;
+    r.s = a.s + b.s;
+    return rt_dfit(r);
+}
+
+static rtd rt_ddiv(rtd a, rtd b)
+{
+    rtd r;
+    int k;
+    if (b.v == 0)
+        rt_fatal("division by zero");
+    if (a.v == 0)
+        return rt_dk(0, 0);
+    k = rt_ddigs(b.v) - 19;     /* a long divisor leaves the quotient few */
+    if (k > b.s)                /* digits: shorten it to 19 */
+        k = b.s;
+    if (k > 0)
+        rt_dcut(&b, k);
+    if (b.v == 0)
+        rt_fatal("division by zero");
+    k = RT_DMAX - rt_ddigs(a.v);
+    r.v = a.v * rt_p10(k) / b.v;
+    r.s = a.s + k - b.s;
+    return rt_dfit(r);
+}
+
+/* a quotient of two integers, kept as a decimal */
+static rtd rt_dq(rtn a, rtn b)
+{
+    return rt_ddiv(rt_dk(a, 0), rt_dk(b, 0));
+}
+
+static rtd rt_dpow(rtd a, rtd b)
+{
+    rtd r = rt_dk(1, 0);
+    rtw e = b.v;
+    int neg;
+    if (b.s > 0) {
+        if (e % rt_p10(b.s) != 0)
+            rt_fatal("exponent with decimal places (ROADMAP)");
+        e /= rt_p10(b.s);
+    }
+    neg = e < 0;
+    if (neg)
+        e = -e;
+    if (e > 9999)
+        rt_fatal("exponent too large");
+    while (e-- > 0)
+        r = rt_dmul(r, a);
+    return neg ? rt_ddiv(rt_dk(1, 0), r) : r;
+}
+
+static int rt_dcmp(rtd a, rtd b)
+{
+    rt_dalign(&a, &b);
+    return a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
+}
+
+/* the integer part, for RETURN-CODE and the like */
+static rtn rt_dint(rtd a)
+{
+    rtw v = a.s > RT_DMAX ? 0 : a.v / rt_p10(a.s);
+    if (v > 0x7fffffffffffffffLL || v < -0x7fffffffffffffffLL)
+        rt_fatal("intermediate result exceeds 64 bits");
+    return (rtn)v;
+}
+
+/* store x into a numeric DISPLAY item of n digits, s of them decimal
+   places: cut (or ROUNDED, round half away from zero) to s places, then
+   keep the low n digits, as COBOL does without ON SIZE ERROR */
+static void rt_dsz(unsigned char *p, int n, int sgn, int s, int rnd, rtd x)
+{
+    const rtw m = (rtw)1000000000000000000LL;
+    rtw v = x.v;
+    int d = s - x.s;
+    if (d < 0) {
+        int k = -d;
+        if (rnd) {
+            rtw q = k - 1 > RT_DMAX ? 0 : v / rt_p10(k - 1);
+            int last = (int)(q % 10);
+            q /= 10;
+            if (last >= 5 || last <= -5)
+                q += v < 0 ? -1 : 1;
+            v = q;
+        } else
+            v = k > RT_DMAX ? 0 : v / rt_p10(k);
+        d = 0;
+    }
+    v %= m;
+    while (d-- > 0)
+        v = v * 10 % m;
+    rt_sz(p, n, sgn, (rtn)v);
+}
+
+/* DIVIDE ... REMAINDER: dividend - (quotient cut to qs places) * divisor */
+static rtd rt_drem(rtd a, rtd b, int qs)
+{
+    rtd q = rt_ddiv(a, b);
+    if (q.s > qs)
+        rt_dcut(&q, q.s - qs);
+    return rt_dsub(a, rt_dmul(q, b));
+}
+
 /* ---- subscripts and reference modification ---- */
 
 static rtn rt_ix(rtn v, rtn max)
@@ -179,6 +414,46 @@ static void rt_mvan(unsigned char *d, int dl, int sgn, const unsigned char *s,
         int k = sl - dl + i;
         d[i] = k >= 0 ? s[k] : '0';
     }
+}
+
+/* alphanumeric -> numeric DISPLAY with s decimal places, as GnuCOBOL
+   reads it: skip leading spaces, take a sign, line the digits up on the
+   decimal point, and stop at the first character that is not a digit,
+   space or comma */
+static void rt_mvanv(unsigned char *d, int dl, int sgn, int s,
+                     const unsigned char *src, int sl)
+{
+    const unsigned char *p = src, *e = src + sl;
+    unsigned char *q = d, *qe = d + dl;
+    int neg = 0, count = 0, size = dl - s, dots = 0;
+    memset(d, '0', (size_t)dl);
+    while (p < e && *p == ' ')
+        p++;
+    if (p < e && (*p == '+' || *p == '-'))
+        neg = *p++ == '-';
+    for (src = p; src < e && *src != '.'; src++)
+        if (*src >= '0' && *src <= '9')
+            count++;
+    if (count < size)
+        q += size - count;
+    else
+        while (count-- > size) {
+            while (p < e && !(*p >= '0' && *p <= '9'))
+                p++;
+            if (p < e)
+                p++;
+        }
+    for (; p < e && q < qe; p++) {
+        if (*p >= '0' && *p <= '9')
+            *q++ = *p;
+        else if (*p == '.') {
+            if (dots++ > 0)
+                break;
+        } else if (*p != ' ' && *p != ',')
+            break;
+    }
+    if (sgn && neg && dl > 0)
+        d[dl - 1] = (unsigned char)(0x70 | (d[dl - 1] & 15));
 }
 
 static void rt_fill(unsigned char *d, int dl, int c)
@@ -273,6 +548,20 @@ static void rt_dispsn(const unsigned char *p, int n)
     putchar(n > 0 && (p[n - 1] & 0xF0) == 0x70 ? '-' : '+');
     for (i = 0; i < n; i++)
         putchar('0' + (p[i] & 15));
+}
+
+/* a numeric DISPLAY item with s decimal places: [sign] digits, with the
+   decimal point in its place */
+static void rt_dispd(const unsigned char *p, int n, int sgn, int s)
+{
+    int i;
+    if (sgn)
+        putchar(n > 0 && (p[n - 1] & 0xF0) == 0x70 ? '-' : '+');
+    for (i = 0; i < n; i++) {
+        if (i == n - s)
+            putchar('.');
+        putchar('0' + (p[i] & 15));
+    }
 }
 
 static void rt_disps(const char *s)

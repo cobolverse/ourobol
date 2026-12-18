@@ -113,6 +113,7 @@
                10 D-CUR            PIC 9(9).
                10 D-FIL            PIC 9(3).
                10 D-LIN            PIC 9(6).
+               10 D-SCL            PIC 99.
        01 WS-SIZE                  PIC 9(9) VALUE 0.
        01 LS-N                     PIC 99 VALUE 0.
        01 LS-TABLE.
@@ -128,6 +129,8 @@
        01 PC-I                     PIC 9(4).
        01 PC-CH                    PIC X.
        01 PC-REP                   PIC 9(9).
+       01 PC-V                     PIC X.
+       01 PC-SCL                   PIC 99.
       *---------------------------------------------------------------
       * Files (LINE SEQUENTIAL only)
       *---------------------------------------------------------------
@@ -162,13 +165,16 @@
                10 SC-TYP           PIC X.
                10 SC-ST            PIC 9.
                10 SC-SK            PIC X.
-               10 SC-SUBJ          PIC X(3286).
+               10 SC-SUBJ          PIC X(3288).
       *---------------------------------------------------------------
       * An operand, as PARSE-OPND leaves it in R-GRP. R-KND: D data,
       * N numeric literal, A alphanumeric literal, F figurative,
       * S special register, E arithmetic expression. R-ADR/R-LNX
       * are C text for its address and length (empty when it has
-      * none), R-VAL C text for its value (empty unless numeric).
+      * none), R-VAL C text for its value (empty unless numeric),
+      * R-SCL its decimal places. R-DIV says what R-VAL is: N an
+      * integer (the value times 10 ** R-SCL), Y an integer quotient
+      * rt_div(a, b), D an rtd.
       * R-FIG is the fill byte of a figurative, or ALL.
       * S1-, CL-, CR-, SJ-, TM- are copies with the same layout.
       *---------------------------------------------------------------
@@ -189,6 +195,7 @@
            05 R-LIT                PIC X(256).
            05 R-VL                 PIC 9(4).
            05 R-VAL                PIC X(1500).
+           05 R-SCL                PIC 99.
        01 S1-GRP.
            05 S1-KND               PIC X.
            05 S1-CLS               PIC X.
@@ -206,6 +213,7 @@
            05 S1-LIT               PIC X(256).
            05 S1-VL                PIC 9(4).
            05 S1-VAL               PIC X(1500).
+           05 S1-SCL               PIC 99.
        01 CL-GRP.
            05 CL-KND               PIC X.
            05 CL-CLS               PIC X.
@@ -223,6 +231,7 @@
            05 CL-LIT               PIC X(256).
            05 CL-VL                PIC 9(4).
            05 CL-VAL               PIC X(1500).
+           05 CL-SCL               PIC 99.
        01 CR-GRP.
            05 CR-KND               PIC X.
            05 CR-CLS               PIC X.
@@ -240,11 +249,12 @@
            05 CR-LIT               PIC X(256).
            05 CR-VL                PIC 9(4).
            05 CR-VAL               PIC X(1500).
-       01 TM-GRP                   PIC X(3286).
-       01 SV-GRP                   PIC X(3286).
+           05 CR-SCL               PIC 99.
+       01 TM-GRP                   PIC X(3288).
+       01 SV-GRP                   PIC X(3288).
        01 DL-N                     PIC 99.
        01 DL-TABLE.
-           05 DL-ENT OCCURS 16     PIC X(3286).
+           05 DL-ENT OCCURS 16     PIC X(3288).
       * dimensions of the item being addressed, innermost first
        01 DM-N                     PIC 99.
        01 DM-TABLE.
@@ -257,7 +267,7 @@
       *---------------------------------------------------------------
        01 B-IX                     PIC 9.
        01 BLD-TABLE.
-           05 BLD-ENT OCCURS 6.
+           05 BLD-ENT OCCURS 7.
                10 BLD-L            PIC 9(4).
                10 BLD-T            PIC X(4000).
        01 X-TXT                    PIC X(4000).
@@ -286,12 +296,20 @@
        01 WH-L                     PIC 9(4).
        01 SU-TXT                   PIC X(4000).
        01 SU-L                     PIC 9(4).
+       01 SU-DIV                   PIC X.
+       01 SU-SCL                   PIC 99.
        01 FR-TXT                   PIC X(1500).
        01 FR-L                     PIC 9(4).
+       01 FR-DIV                   PIC X.
+       01 FR-SCL                   PIC 99.
        01 BY-TXT                   PIC X(1500).
        01 BY-L                     PIC 9(4).
+       01 BY-DIV                   PIC X.
+       01 BY-SCL                   PIC 99.
        01 V-TXT                    PIC X(4000).
        01 V-L                      PIC 9(4).
+       01 V-DIV                    PIC X.
+       01 V-SCL                    PIC 99.
        01 RS-TXT                   PIC X(1000).
        01 RS-L                     PIC 9(4).
        01 RL-TXT                   PIC X(1000).
@@ -305,6 +323,7 @@
                10 ES-DIV           PIC X.
                10 ES-L             PIC 9(4).
                10 ES-T             PIC X(1500).
+               10 ES-SCL           PIC 99.
        01 OS-N                     PIC 99.
        01 OS-TABLE.
            05 OS-OP OCCURS 40      PIC XX.
@@ -389,6 +408,37 @@
        01 W-INIT                   PIC X.
        01 W-ISCL                   PIC X.
        01 W-VERB                   PIC X(32).
+       01 W-DOT                    PIC X.
+       01 W-RND                    PIC X.
+       01 W-DEC                    PIC X.
+       01 DL-RTAB.
+           05 DL-RND OCCURS 16     PIC X.
+      * a numeric value as C text: TD- in, for TO-DEC and MK-STORE;
+      * the DIV byte says what the text is: N an integer worth the
+      * text / 10**SCL (an rtn), Y an integer quotient rt_div(a, b)
+      * (an rtn, cut), D a decimal (an rtd)
+       01 TD-TXT                   PIC X(4000).
+       01 TD-L                     PIC 9(4).
+       01 TD-DIV                   PIC X.
+       01 TD-SCL                   PIC 99.
+       01 DX-TXT                   PIC X(4000).
+       01 DX-L                     PIC 9(4).
+       01 DA-TXT                   PIC X(4000).
+       01 DA-L                     PIC 9(4).
+       01 ST-TXT                   PIC X(4000).
+       01 ST-L                     PIC 9(4).
+      * COMBINE: OA := OA op OB
+       01 OA-TXT                   PIC X(4000).
+       01 OA-L                     PIC 9(4).
+       01 OA-DIV                   PIC X.
+       01 OA-SCL                   PIC 99.
+       01 OB-TXT                   PIC X(4000).
+       01 OB-L                     PIC 9(4).
+       01 OB-DIV                   PIC X.
+       01 OB-SCL                   PIC 99.
+       01 CB-OP                    PIC X(8).
+       01 LV-I-TXT                 PIC X(4000).
+       01 LV-I-L                   PIC 9(4).
       *
        PROCEDURE DIVISION.
        MAIN-PARA.
@@ -1171,6 +1221,7 @@
            MOVE 0 TO D-LEN(D-N)
            MOVE "G" TO D-CLS(D-N)
            MOVE 0 TO D-DIG(D-N)
+           MOVE 0 TO D-SCL(D-N)
            MOVE "0" TO D-SGN(D-N)
            MOVE 0 TO D-OCC(D-N)
            MOVE 0 TO D-RED(D-N)
@@ -1345,6 +1396,8 @@
            MOVE 0 TO PC-X
            MOVE 0 TO PC-9
            MOVE "0" TO PC-S
+           MOVE "N" TO PC-V
+           MOVE 0 TO PC-SCL
            MOVE SPACE TO PC-PREV
            MOVE 1 TO PC-I
            PERFORM UNTIL PC-I > CT-LEN
@@ -1355,7 +1408,17 @@
                        MOVE "X" TO PC-PREV
                    WHEN PC-CH = "9"
                        ADD 1 TO PC-9
+                       IF PC-V = "Y"
+                           ADD 1 TO PC-SCL
+                       END-IF
                        MOVE "9" TO PC-PREV
+                   WHEN PC-CH = "V"
+                       IF PC-V = "Y"
+                           MOVE "two V in a PICTURE" TO ER-MSG
+                           PERFORM FATAL
+                       END-IF
+                       MOVE "Y" TO PC-V
+                       MOVE "V" TO PC-PREV
                    WHEN PC-CH = "S" AND PC-I = 1
                        MOVE "1" TO PC-S
                    WHEN PC-CH = "("
@@ -1384,6 +1447,9 @@
                                ADD PC-REP TO PC-X
                            WHEN "9"
                                ADD PC-REP TO PC-9
+                               IF PC-V = "Y"
+                                   ADD PC-REP TO PC-SCL
+                               END-IF
                            WHEN OTHER
                                MOVE "bad repeat in PICTURE" TO ER-MSG
                                PERFORM FATAL
@@ -1400,6 +1466,10 @@
                    MOVE "S in an alphanumeric PICTURE" TO ER-MSG
                    PERFORM FATAL
                END-IF
+               IF PC-V = "Y"
+                   MOVE "V in an alphanumeric PICTURE" TO ER-MSG
+                   PERFORM FATAL
+               END-IF
                MOVE "A" TO D-CLS(D-N)
                COMPUTE D-LEN(D-N) = PC-X + PC-9
            ELSE
@@ -1412,6 +1482,7 @@
                MOVE PC-9 TO D-DIG(D-N)
                MOVE PC-9 TO D-LEN(D-N)
                MOVE PC-S TO D-SGN(D-N)
+               MOVE PC-SCL TO D-SCL(D-N)
            END-IF.
       * W-SZ := the bytes item W-DK takes, all occurrences
        ITEM-SIZE.
@@ -1679,6 +1750,7 @@
            MOVE "N" TO R-RM
            MOVE "N" TO R-DIV
            MOVE "0" TO R-SGN
+           MOVE 0 TO R-SCL
            EVALUATE TRUE
                WHEN CT-TYP = "N"
                    PERFORM OPND-NUMLIT
@@ -1744,19 +1816,26 @@
            PERFORM B-CLR
            MOVE 0 TO W-J
            MOVE "0" TO W-NEGL
+           MOVE "N" TO W-DOT
            PERFORM VARYING W-I FROM 1 BY 1 UNTIL W-I > CT-LEN
                MOVE CT-TXT(W-I:1) TO W-C1
                EVALUATE TRUE
                    WHEN W-C1 = "."
-                       MOVE "decimal literals are not supported"
-                           TO ER-MSG
-                       PERFORM FATAL
+                       IF W-DOT = "Y"
+                           MOVE "two decimal points in a literal"
+                               TO ER-MSG
+                           PERFORM FATAL
+                       END-IF
+                       MOVE "Y" TO W-DOT
                    WHEN W-C1 = "-"
                        MOVE "1" TO W-NEGL
                    WHEN W-C1 = "+"
                        CONTINUE
                    WHEN OTHER
                        ADD 1 TO W-J
+                       IF W-DOT = "Y"
+                           ADD 1 TO R-SCL
+                       END-IF
                        PERFORM B-C1
                END-EVALUATE
            END-PERFORM
@@ -1787,8 +1866,13 @@
                MOVE "(-" TO W-LIT
                PERFORM B-W
            END-IF
-           MOVE RS-TXT TO X-TXT
-           MOVE RS-L TO X-LEN
+      * no leading zeros: C reads 010 as octal
+           MOVE 1 TO W-K
+           PERFORM UNTIL W-K >= RS-L OR RS-TXT(W-K:1) NOT = "0"
+               ADD 1 TO W-K
+           END-PERFORM
+           COMPUTE X-LEN = RS-L - W-K + 1
+           MOVE RS-TXT(W-K:X-LEN) TO X-TXT
            PERFORM B-X
            MOVE "LL" TO W-LIT
            PERFORM B-W
@@ -1841,6 +1925,7 @@
                MOVE D-CLS(W-DI) TO R-PCL
            END-IF
            MOVE D-SGN(W-PI) TO R-SGN
+           MOVE D-SCL(W-PI) TO R-SCL
            MOVE 0 TO DM-N
            MOVE W-DI TO W-K
            PERFORM UNTIL W-K = 0
@@ -2036,6 +2121,14 @@
            PERFORM UNTIL W-STOP = "Y"
                EVALUATE TRUE
                    WHEN CT-TYP = "N"
+                       PERFORM VARYING W-I FROM 1 BY 1
+                               UNTIL W-I > CT-LEN
+                           IF CT-TXT(W-I:1) = "."
+                               MOVE "subscript is not an integer"
+                                   TO ER-MSG
+                               PERFORM FATAL
+                           END-IF
+                       END-PERFORM
                        MOVE CT-TXT TO X-TXT
                        MOVE CT-LEN TO X-LEN
                        MOVE 2 TO B-IX
@@ -2047,6 +2140,11 @@
                        MOVE W-FOUND TO W-K
                        IF D-CLS(W-K) NOT = "N"
                            MOVE "subscript is not a numeric item"
+                               TO ER-MSG
+                           PERFORM FATAL
+                       END-IF
+                       IF D-SCL(W-K) NOT = 0
+                           MOVE "subscript is not an integer"
                                TO ER-MSG
                            PERFORM FATAL
                        END-IF
@@ -2136,6 +2234,7 @@
                MOVE 0 TO R-NL
                MOVE 0 TO R-LTL
                MOVE ES-DIV(1) TO R-DIV
+               MOVE ES-SCL(1) TO R-SCL
                MOVE ES-L(1) TO R-VL
                MOVE ES-T(1) TO R-VAL
            END-IF.
@@ -2161,7 +2260,8 @@
                        PERFORM FATAL
                    END-IF
                    ADD 1 TO ES-N
-                   MOVE "N" TO ES-DIV(ES-N)
+                   MOVE R-DIV TO ES-DIV(ES-N)
+                   MOVE R-SCL TO ES-SCL(ES-N)
                    MOVE R-VL TO ES-L(ES-N)
                    MOVE R-VAL TO ES-T(ES-N)
                    MOVE "P" TO EX-WANT
@@ -2244,21 +2344,34 @@
                MOVE "alphanumeric operand in arithmetic" TO ER-MSG
                PERFORM FATAL
            END-IF
-           MOVE 3 TO B-IX
-           PERFORM B-CLR
            IF EX-OP = "u-" OR EX-OP = "u+"
+               MOVE ES-T(ES-N) TO OA-TXT
+               MOVE ES-L(ES-N) TO OA-L
+               MOVE ES-DIV(ES-N) TO OA-DIV
+               MOVE ES-SCL(ES-N) TO OA-SCL
+               IF OA-DIV = "Y"
+                   PERFORM OA-TO-DEC
+               END-IF
+               MOVE 3 TO B-IX
+               PERFORM B-CLR
                IF EX-OP = "u-"
-                   MOVE "rt_neg(" TO W-LIT
-                   PERFORM B-W
+                   IF OA-DIV = "D"
+                       MOVE "rt_dneg(" TO W-LIT
+                   ELSE
+                       MOVE "rt_neg(" TO W-LIT
+                   END-IF
                ELSE
                    MOVE "(" TO W-LIT
-                   PERFORM B-W
                END-IF
-               MOVE ES-T(ES-N) TO X-TXT
-               MOVE ES-L(ES-N) TO X-LEN
+               PERFORM B-W
+               MOVE OA-TXT TO X-TXT
+               MOVE OA-L TO X-LEN
                PERFORM B-X
                MOVE ")" TO W-LIT
                PERFORM B-W
+               PERFORM B-TOX
+               MOVE X-TXT TO OA-TXT
+               MOVE X-LEN TO OA-L
            ELSE
                IF ES-N < 2
                    MOVE "operator without an operand" TO ER-MSG
@@ -2269,11 +2382,16 @@
                    MOVE "alphanumeric operand in arithmetic" TO ER-MSG
                    PERFORM FATAL
                END-IF
-               IF ES-DIV(ES-N) = "Y" OR ES-DIV(ES-N + 1) = "Y"
-                   MOVE "a quotient used in more arithmetic (ROADMAP)"
-                       TO ER-MSG
-                   PERFORM FATAL
-               END-IF
+               MOVE ES-T(ES-N) TO OA-TXT
+               MOVE ES-L(ES-N) TO OA-L
+               MOVE ES-DIV(ES-N) TO OA-DIV
+               MOVE ES-SCL(ES-N) TO OA-SCL
+               MOVE ES-N TO W-K
+               ADD 1 TO W-K
+               MOVE ES-T(W-K) TO OB-TXT
+               MOVE ES-L(W-K) TO OB-L
+               MOVE ES-DIV(W-K) TO OB-DIV
+               MOVE ES-SCL(W-K) TO OB-SCL
                EVALUATE EX-OP
                    WHEN "+"
                        MOVE "rt_add(" TO W-LIT
@@ -2286,30 +2404,173 @@
                    WHEN OTHER
                        MOVE "rt_pow(" TO W-LIT
                END-EVALUATE
-               PERFORM B-W
-               MOVE ES-T(ES-N) TO X-TXT
-               MOVE ES-L(ES-N) TO X-LEN
-               PERFORM B-X
-               MOVE ",~" TO W-LIT
-               PERFORM B-W
-               MOVE ES-N TO W-K
-               ADD 1 TO W-K
-               MOVE ES-T(W-K) TO X-TXT
-               MOVE ES-L(W-K) TO X-LEN
-               PERFORM B-X
-               MOVE ")" TO W-LIT
-               PERFORM B-W
-               IF EX-OP = "/"
-                   MOVE "Y" TO ES-DIV(ES-N)
-               END-IF
+               PERFORM COMBINE
            END-IF
-           PERFORM B-TOX
-           IF X-LEN > 1500
+           IF OA-L > 1500
                MOVE "expression too long" TO ER-MSG
                PERFORM FATAL
            END-IF
-           MOVE X-TXT TO ES-T(ES-N)
-           MOVE X-LEN TO ES-L(ES-N).
+           MOVE OA-TXT TO ES-T(ES-N)
+           MOVE OA-L TO ES-L(ES-N)
+           MOVE OA-DIV TO ES-DIV(ES-N)
+           MOVE OA-SCL TO ES-SCL(ES-N).
+      *----------------------------------------------------------------
+      * Numeric values as C text. A value with no decimal places and
+      * no quotient feeding more arithmetic stays an rtn (64 bits),
+      * so integer programs get the C they always did. Anything else
+      * becomes an rtd: a 38-digit integer with its scale, worked on
+      * by the rt_d* functions in ouro.h.
+      *----------------------------------------------------------------
+      * OA := OA op OB, op in W-LIT as the integer function: rt_add(
+      * rt_sub( rt_mul( rt_div( rt_pow(
+       COMBINE.
+           MOVE W-LIT TO CB-OP
+           IF OA-DIV = "N" AND OB-DIV = "N" AND OA-SCL = 0
+              AND OB-SCL = 0 AND CB-OP NOT = "rt_pow("
+               MOVE 7 TO B-IX
+               PERFORM B-CLR
+               MOVE CB-OP TO W-LIT
+               PERFORM B-W
+               MOVE OA-TXT TO X-TXT
+               MOVE OA-L TO X-LEN
+               PERFORM B-X
+               MOVE ",~" TO W-LIT
+               PERFORM B-W
+               MOVE OB-TXT TO X-TXT
+               MOVE OB-L TO X-LEN
+               PERFORM B-X
+               MOVE ")" TO W-LIT
+               PERFORM B-W
+               PERFORM B-TOX
+               MOVE X-TXT TO OA-TXT
+               MOVE X-LEN TO OA-L
+               IF CB-OP = "rt_div("
+                   MOVE "Y" TO OA-DIV
+               ELSE
+                   MOVE "N" TO OA-DIV
+               END-IF
+           ELSE
+               PERFORM OA-TO-DEC
+               PERFORM OB-TO-DEC
+               MOVE 7 TO B-IX
+               PERFORM B-CLR
+               MOVE "rt_d" TO W-LIT
+               PERFORM B-W
+               MOVE CB-OP(4:5) TO W-LIT
+               PERFORM B-W
+               MOVE OA-TXT TO X-TXT
+               MOVE OA-L TO X-LEN
+               PERFORM B-X
+               MOVE ",~" TO W-LIT
+               PERFORM B-W
+               MOVE OB-TXT TO X-TXT
+               MOVE OB-L TO X-LEN
+               PERFORM B-X
+               MOVE ")" TO W-LIT
+               PERFORM B-W
+               PERFORM B-TOX
+               MOVE X-TXT TO OA-TXT
+               MOVE X-LEN TO OA-L
+           END-IF.
+      *
+       OA-TO-DEC.
+           MOVE OA-TXT TO TD-TXT
+           MOVE OA-L TO TD-L
+           MOVE OA-DIV TO TD-DIV
+           MOVE OA-SCL TO TD-SCL
+           PERFORM TO-DEC
+           MOVE DX-TXT TO OA-TXT
+           MOVE DX-L TO OA-L
+           MOVE "D" TO OA-DIV
+           MOVE 0 TO OA-SCL.
+      *
+       OB-TO-DEC.
+           MOVE OB-TXT TO TD-TXT
+           MOVE OB-L TO TD-L
+           MOVE OB-DIV TO TD-DIV
+           MOVE OB-SCL TO TD-SCL
+           PERFORM TO-DEC
+           MOVE DX-TXT TO OB-TXT
+           MOVE DX-L TO OB-L
+           MOVE "D" TO OB-DIV
+           MOVE 0 TO OB-SCL.
+      * DX-TXT(1:DX-L) := the value TD as an rtd
+       TO-DEC.
+           MOVE 7 TO B-IX
+           PERFORM B-CLR
+           EVALUATE TD-DIV
+               WHEN "D"
+                   MOVE TD-TXT TO X-TXT
+                   MOVE TD-L TO X-LEN
+                   PERFORM B-X
+               WHEN "Y"
+                   IF TD-TXT(1:7) NOT = "rt_div(" OR TD-L < 8
+                       MOVE "internal error: a quotient that is not"
+                           TO ER-MSG
+                       PERFORM FATAL
+                   END-IF
+                   MOVE "rt_dq" TO W-LIT
+                   PERFORM B-W
+                   COMPUTE X-LEN = TD-L - 6
+                   MOVE TD-TXT(7:X-LEN) TO X-TXT
+                   PERFORM B-X
+               WHEN OTHER
+                   MOVE "rt_dk(" TO W-LIT
+                   PERFORM B-W
+                   MOVE TD-TXT TO X-TXT
+                   MOVE TD-L TO X-LEN
+                   PERFORM B-X
+                   MOVE ",~" TO W-LIT
+                   PERFORM B-W
+                   MOVE TD-SCL TO W-NUM
+                   PERFORM B-N
+                   MOVE ")" TO W-LIT
+                   PERFORM B-W
+           END-EVALUATE
+           PERFORM B-TOX
+           MOVE X-TXT TO DX-TXT
+           MOVE X-LEN TO DX-L.
+      * ST-TXT(1:ST-L) := C that stores the value TD into the numeric
+      * item R-GRP, ROUNDED when W-RND is Y
+       MK-STORE.
+           IF TD-DIV = "D" OR (TD-DIV = "N" AND TD-SCL NOT = R-SCL)
+              OR (TD-DIV = "Y" AND (R-SCL NOT = 0 OR W-RND = "Y"))
+               PERFORM TO-DEC
+               MOVE 7 TO B-IX
+               PERFORM B-CLR
+               MOVE "rt_dsz(" TO W-LIT
+               PERFORM B-W
+               PERFORM B-RALS
+               MOVE ",~" TO W-LIT
+               PERFORM B-W
+               MOVE R-SCL TO W-NUM
+               PERFORM B-N
+               IF W-RND = "Y"
+                   MOVE ",~1,~" TO W-LIT
+               ELSE
+                   MOVE ",~0,~" TO W-LIT
+               END-IF
+               PERFORM B-W
+               MOVE DX-TXT TO X-TXT
+               MOVE DX-L TO X-LEN
+               PERFORM B-X
+           ELSE
+               MOVE 7 TO B-IX
+               PERFORM B-CLR
+               MOVE "rt_sz(" TO W-LIT
+               PERFORM B-W
+               PERFORM B-RALS
+               MOVE ",~" TO W-LIT
+               PERFORM B-W
+               MOVE TD-TXT TO X-TXT
+               MOVE TD-L TO X-LEN
+               PERFORM B-X
+           END-IF
+           MOVE ")" TO W-LIT
+           PERFORM B-W
+           PERFORM B-TOX
+           MOVE X-TXT TO ST-TXT
+           MOVE X-LEN TO ST-L.
       *================================================================
       * Conditions. C-TXT(1:C-L) := C text of the condition at CT.
       *================================================================
@@ -2670,13 +2931,30 @@
                MOVE "sign test needs a numeric operand" TO ER-MSG
                PERFORM FATAL
            END-IF
-           MOVE 5 TO B-IX
-           PERFORM B-CLR
-           MOVE "(" TO W-LIT
-           PERFORM B-W
-           MOVE CL-VAL TO X-TXT
-           MOVE CL-VL TO X-LEN
-           PERFORM B-X
+           IF CL-DIV NOT = "N"
+               MOVE CL-VAL TO TD-TXT
+               MOVE CL-VL TO TD-L
+               MOVE CL-DIV TO TD-DIV
+               MOVE CL-SCL TO TD-SCL
+               PERFORM TO-DEC
+               MOVE 5 TO B-IX
+               PERFORM B-CLR
+               MOVE "(rt_dcmp(" TO W-LIT
+               PERFORM B-W
+               MOVE DX-TXT TO X-TXT
+               MOVE DX-L TO X-LEN
+               PERFORM B-X
+               MOVE ",~rt_dk(0,~0))" TO W-LIT
+               PERFORM B-W
+           ELSE
+               MOVE 5 TO B-IX
+               PERFORM B-CLR
+               MOVE "(" TO W-LIT
+               PERFORM B-W
+               MOVE CL-VAL TO X-TXT
+               MOVE CL-VL TO X-LEN
+               PERFORM B-X
+           END-IF
            EVALUATE CT-TXT
                WHEN "POSITIVE"
                    MOVE "~>~0)" TO W-LIT
@@ -2742,9 +3020,37 @@
                        CONTINUE
                END-EVALUATE
            END-IF
+           MOVE "N" TO W-DEC
+           IF CL-VL > 0 AND CR-VL > 0
+               IF CL-DIV NOT = "N" OR CR-DIV NOT = "N"
+                   MOVE "Y" TO W-DEC
+               END-IF
+               IF CR-KND NOT = "F" AND CR-SCL NOT = CL-SCL
+                   MOVE "Y" TO W-DEC
+               END-IF
+           END-IF
+           IF W-DEC = "Y"
+               PERFORM REL-DEC
+           END-IF
            MOVE 4 TO B-IX
            PERFORM B-CLR
            EVALUATE TRUE
+               WHEN W-DEC = "Y"
+                   MOVE "(rt_dcmp(" TO W-LIT
+                   PERFORM B-W
+                   MOVE DA-TXT TO X-TXT
+                   MOVE DA-L TO X-LEN
+                   PERFORM B-X
+                   MOVE ",~" TO W-LIT
+                   PERFORM B-W
+                   MOVE DX-TXT TO X-TXT
+                   MOVE DX-L TO X-LEN
+                   PERFORM B-X
+                   MOVE ")" TO W-LIT
+                   PERFORM B-W
+                   PERFORM G-OP
+                   MOVE "0)" TO W-LIT
+                   PERFORM B-W
                WHEN CR-KND = "F" AND CR-FIG = "48" AND CL-VL > 0
                    MOVE "(" TO W-LIT
                    PERFORM B-W
@@ -2792,6 +3098,12 @@
                    MOVE ")" TO W-LIT
                    PERFORM B-W
                WHEN CL-AL > 0 AND CR-AL > 0
+                   IF (CL-VL > 0 AND CL-SCL NOT = 0)
+                      OR (CR-VL > 0 AND CR-SCL NOT = 0)
+                       MOVE "a decimal compared as alphanumeric"
+                           TO ER-MSG
+                       PERFORM FATAL
+                   END-IF
                    IF (CL-KND = "D" AND CL-CLS = "N" AND CL-SGN = "1")
                      OR (CR-KND = "D" AND CR-CLS = "N"
                          AND CR-SGN = "1")
@@ -2817,6 +3129,20 @@
            PERFORM B-TOX
            MOVE X-TXT TO G-TXT
            MOVE X-LEN TO G-L.
+      * DA := CL as an rtd, DX := CR as an rtd
+       REL-DEC.
+           MOVE CL-VAL TO TD-TXT
+           MOVE CL-VL TO TD-L
+           MOVE CL-DIV TO TD-DIV
+           MOVE CL-SCL TO TD-SCL
+           PERFORM TO-DEC
+           MOVE DX-TXT TO DA-TXT
+           MOVE DX-L TO DA-L
+           MOVE CR-VAL TO TD-TXT
+           MOVE CR-VL TO TD-L
+           MOVE CR-DIV TO TD-DIV
+           MOVE CR-SCL TO TD-SCL
+           PERFORM TO-DEC.
       *
        G-LVAL.
            MOVE CL-VAL TO X-TXT
@@ -2939,6 +3265,8 @@
                MOVE 0 TO S1-VL
                MOVE 0 TO S1-LTL
                MOVE 0 TO S1-ITM
+               MOVE 0 TO S1-SCL
+               MOVE "N" TO S1-DIV
                IF D-CLS(W-IK) = "N"
                    MOVE "48" TO S1-FIG
                ELSE
@@ -2991,6 +3319,8 @@
            MOVE "N" TO R-RM
            MOVE 0 TO R-LTL
            MOVE 0 TO R-VL
+           MOVE "N" TO R-DIV
+           MOVE D-SCL(W-IK) TO R-SCL
            MOVE 1 TO B-IX
            PERFORM B-CLR
            MOVE "(ws~+~" TO W-LIT
@@ -3039,7 +3369,19 @@
                    END-IF
                    MOVE "rt_rc~=~" TO W-LIT
                    PERFORM O-W
-                   PERFORM O-S1VAL
+                   IF S1-SCL NOT = 0
+                       MOVE "rt_dint(rt_dk(" TO W-LIT
+                       PERFORM O-W
+                       PERFORM O-S1VAL
+                       MOVE ",~" TO W-LIT
+                       PERFORM O-W
+                       MOVE S1-SCL TO W-NUM
+                       PERFORM O-N
+                       MOVE "))" TO W-LIT
+                       PERFORM O-W
+                   ELSE
+                       PERFORM O-S1VAL
+                   END-IF
                    MOVE ";" TO W-LIT
                    PERFORM O-W
                WHEN R-KND NOT = "D" OR R-CLS = "C"
@@ -3063,6 +3405,23 @@
                WHEN S1-KND = "F"
                    MOVE "figurative MOVE to a numeric item" TO ER-MSG
                    PERFORM FATAL
+               WHEN S1-VL > 0 AND S1-SCL NOT = R-SCL
+                   MOVE "rt_dsz(" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-RALS
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   MOVE R-SCL TO W-NUM
+                   PERFORM O-N
+                   MOVE ",~0,~rt_dk(" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-S1VAL
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   MOVE S1-SCL TO W-NUM
+                   PERFORM O-N
+                   MOVE "));" TO W-LIT
+                   PERFORM O-W
                WHEN S1-VL > 0
                    MOVE "rt_sz(" TO W-LIT
                    PERFORM O-W
@@ -3070,6 +3429,22 @@
                    MOVE ",~" TO W-LIT
                    PERFORM O-W
                    PERFORM O-S1VAL
+                   MOVE ");" TO W-LIT
+                   PERFORM O-W
+               WHEN S1-AL > 0 AND R-SCL NOT = 0
+                   MOVE "rt_mvanv(" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-RALS
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   MOVE R-SCL TO W-NUM
+                   PERFORM O-N
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-S1ADR
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-S1LEN
                    MOVE ");" TO W-LIT
                    PERFORM O-W
                WHEN S1-AL > 0
@@ -3090,6 +3465,11 @@
            END-EVALUATE.
       *
        GEN-MOVE-ALN.
+           IF S1-SCL NOT = 0 AND (R-CLS NOT = "G" OR S1-KND NOT = "D")
+               MOVE "a number with decimal places moved to alphanumeric"
+                   TO ER-MSG
+               PERFORM FATAL
+           END-IF
            EVALUATE TRUE
                WHEN S1-KND = "F" AND S1-FIG = "ALL"
                    MOVE "rt_fillall(" TO W-LIT
@@ -3147,31 +3527,45 @@
            PERFORM O-W.
       * store V-TXT(1:V-L) into the numeric item R-GRP
        GEN-STORE.
-           PERFORM O-START
+           MOVE V-TXT TO TD-TXT
+           MOVE V-L TO TD-L
+           MOVE V-DIV TO TD-DIV
+           MOVE V-SCL TO TD-SCL
            EVALUATE TRUE
                WHEN R-KND = "S"
+                   IF TD-DIV = "N" AND TD-SCL = 0
+                       MOVE TD-TXT TO ST-TXT
+                       MOVE TD-L TO ST-L
+                   ELSE
+                       PERFORM TO-DEC
+                       MOVE 7 TO B-IX
+                       PERFORM B-CLR
+                       MOVE "rt_dint(" TO W-LIT
+                       PERFORM B-W
+                       MOVE DX-TXT TO X-TXT
+                       MOVE DX-L TO X-LEN
+                       PERFORM B-X
+                       MOVE ")" TO W-LIT
+                       PERFORM B-W
+                       PERFORM B-TOX
+                       MOVE X-TXT TO ST-TXT
+                       MOVE X-LEN TO ST-L
+                   END-IF
+                   PERFORM O-START
                    MOVE "rt_rc~=~" TO W-LIT
                    PERFORM O-W
-                   MOVE V-TXT TO X-TXT
-                   MOVE V-L TO X-LEN
-                   PERFORM O-X
-                   MOVE ";" TO W-LIT
-                   PERFORM O-W
                WHEN R-KND = "D" AND R-CLS = "N" AND R-RM = "N"
-                   MOVE "rt_sz(" TO W-LIT
-                   PERFORM O-W
-                   PERFORM O-RALS
-                   MOVE ",~" TO W-LIT
-                   PERFORM O-W
-                   MOVE V-TXT TO X-TXT
-                   MOVE V-L TO X-LEN
-                   PERFORM O-X
-                   MOVE ");" TO W-LIT
-                   PERFORM O-W
+                   PERFORM MK-STORE
+                   PERFORM O-START
                WHEN OTHER
                    MOVE "receiving item is not numeric" TO ER-MSG
                    PERFORM FATAL
            END-EVALUATE
+           MOVE ST-TXT TO X-TXT
+           MOVE ST-L TO X-LEN
+           PERFORM O-X
+           MOVE ";" TO W-LIT
+           PERFORM O-W
            PERFORM O-NL.
       *================================================================
       * PROCEDURE DIVISION
@@ -3471,9 +3865,14 @@
                END-IF
                ADD 1 TO DL-N
                MOVE R-GRP TO DL-ENT(DL-N)
+               MOVE "N" TO DL-RND(DL-N)
                IF CT-TXT = "ROUNDED"
-                   MOVE "ROUNDED is not supported (ROADMAP)" TO ER-MSG
-                   PERFORM FATAL
+                   MOVE "Y" TO DL-RND(DL-N)
+                   PERFORM ADVANCE
+                   IF CT-TXT = "MODE"
+                       MOVE "ROUNDED MODE is not supported" TO ER-MSG
+                       PERFORM FATAL
+                   END-IF
                END-IF
                PERFORM IS-OPND-START
            END-PERFORM.
@@ -3490,40 +3889,66 @@
        SUM-FIRST.
            PERFORM NEED-NUMERIC
            MOVE R-VAL TO SU-TXT
-           MOVE R-VL TO SU-L.
-      * SU-TXT := rt_xxx(SU-TXT, R-VAL), xxx in W-LIT
+           MOVE R-VL TO SU-L
+           MOVE R-DIV TO SU-DIV
+           MOVE R-SCL TO SU-SCL.
+      * SU := SU op R, op in W-LIT as for COMBINE
        SUM-NEXT.
            PERFORM NEED-NUMERIC
-           MOVE 6 TO B-IX
-           PERFORM B-CLR
-           PERFORM B-W
-           MOVE SU-TXT TO X-TXT
-           MOVE SU-L TO X-LEN
-           PERFORM B-X
-           MOVE ",~" TO W-LIT
-           PERFORM B-W
-           MOVE R-VAL TO X-TXT
-           MOVE R-VL TO X-LEN
-           PERFORM B-X
-           MOVE ")" TO W-LIT
-           PERFORM B-W
-           PERFORM B-TOX
-           IF X-LEN > 3900
+           PERFORM SU-TO-OA
+           MOVE R-VAL TO OB-TXT
+           MOVE R-VL TO OB-L
+           MOVE R-DIV TO OB-DIV
+           MOVE R-SCL TO OB-SCL
+           PERFORM COMBINE
+           PERFORM OA-TO-SU.
+      *
+       SU-TO-OA.
+           MOVE SU-TXT TO OA-TXT
+           MOVE SU-L TO OA-L
+           MOVE SU-DIV TO OA-DIV
+           MOVE SU-SCL TO OA-SCL.
+      *
+       OA-TO-SU.
+           IF OA-L > 3900
                MOVE "expression too long" TO ER-MSG
                PERFORM FATAL
            END-IF
-           MOVE X-TXT TO SU-TXT
-           MOVE X-LEN TO SU-L.
+           MOVE OA-TXT TO SU-TXT
+           MOVE OA-L TO SU-L
+           MOVE OA-DIV TO SU-DIV
+           MOVE OA-SCL TO SU-SCL.
       *
        NEED-NUMERIC.
            IF R-VL = 0
                MOVE "operand is not numeric" TO ER-MSG
                PERFORM FATAL
            END-IF.
-      * { rtn rt_v = SU-TXT;
+      * { rtn rt_v = SU-TXT; or rtd when SU or a receiving item in
+      * DL-TABLE has decimal places, or a receiving item is ROUNDED
+      * (W-DEC := Y then)
        OPEN-VALUE-BLOCK.
+           MOVE "N" TO W-DEC
+           IF SU-DIV = "D" OR SU-SCL NOT = 0
+               MOVE "Y" TO W-DEC
+           END-IF
+           PERFORM VARYING W-K FROM 1 BY 1 UNTIL W-K > DL-N
+               MOVE DL-ENT(W-K) TO R-GRP
+               IF R-SCL NOT = 0 OR DL-RND(W-K) = "Y"
+                   MOVE "Y" TO W-DEC
+               END-IF
+           END-PERFORM
+           IF W-DEC = "Y" AND SU-DIV NOT = "D"
+               PERFORM SU-TO-OA
+               PERFORM OA-TO-DEC
+               PERFORM OA-TO-SU
+           END-IF
            PERFORM O-START
-           MOVE "{~rtn~rt_v~=~" TO W-LIT
+           IF W-DEC = "Y"
+               MOVE "{~rtd~rt_v~=~" TO W-LIT
+           ELSE
+               MOVE "{~rtn~rt_v~=~" TO W-LIT
+           END-IF
            PERFORM O-W
            MOVE SU-TXT TO X-TXT
            MOVE SU-L TO X-LEN
@@ -3539,29 +3964,42 @@
            SUBTRACT 1 FROM SC-N
            MOVE "}" TO W-LIT
            PERFORM O-LINE.
-      * each receiving item := V built as rt_xxx(item, rt_v), or
+      * each receiving item := rt_xxx(item, rt_v), xxx in W-LIT, or
       * rt_v when W-LIT is spaces
        STORE-TARGETS.
            MOVE W-LIT TO W-NAME
            PERFORM VARYING W-I FROM 1 BY 1 UNTIL W-I > DL-N
                MOVE DL-ENT(W-I) TO R-GRP
+               MOVE DL-RND(W-I) TO W-RND
                IF W-NAME = SPACES
                    MOVE "rt_v" TO V-TXT
                    MOVE 4 TO V-L
+                   IF W-DEC = "Y"
+                       MOVE "D" TO V-DIV
+                   ELSE
+                       MOVE "N" TO V-DIV
+                   END-IF
+                   MOVE 0 TO V-SCL
                ELSE
                    PERFORM NEED-NUMERIC
-                   MOVE 6 TO B-IX
-                   PERFORM B-CLR
+                   MOVE R-VAL TO OA-TXT
+                   MOVE R-VL TO OA-L
+                   MOVE R-DIV TO OA-DIV
+                   MOVE R-SCL TO OA-SCL
+                   MOVE "rt_v" TO OB-TXT
+                   MOVE 4 TO OB-L
+                   IF W-DEC = "Y"
+                       MOVE "D" TO OB-DIV
+                   ELSE
+                       MOVE "N" TO OB-DIV
+                   END-IF
+                   MOVE 0 TO OB-SCL
                    MOVE W-NAME TO W-LIT
-                   PERFORM B-W
-                   MOVE R-VAL TO X-TXT
-                   MOVE R-VL TO X-LEN
-                   PERFORM B-X
-                   MOVE ",~rt_v)" TO W-LIT
-                   PERFORM B-W
-                   PERFORM B-TOX
-                   MOVE X-TXT TO V-TXT
-                   MOVE X-LEN TO V-L
+                   PERFORM COMBINE
+                   MOVE OA-TXT TO V-TXT
+                   MOVE OA-L TO V-L
+                   MOVE OA-DIV TO V-DIV
+                   MOVE OA-SCL TO V-SCL
                END-IF
                MOVE W-I TO W-SVTI2
                PERFORM GEN-STORE
@@ -3646,23 +4084,17 @@
                END-IF
                MOVE DL-ENT(1) TO R-GRP
                PERFORM NEED-NUMERIC
-               MOVE 6 TO B-IX
-               PERFORM B-CLR
+               MOVE R-VAL TO OA-TXT
+               MOVE R-VL TO OA-L
+               MOVE R-DIV TO OA-DIV
+               MOVE R-SCL TO OA-SCL
+               MOVE SU-TXT TO OB-TXT
+               MOVE SU-L TO OB-L
+               MOVE SU-DIV TO OB-DIV
+               MOVE SU-SCL TO OB-SCL
                MOVE "rt_sub(" TO W-LIT
-               PERFORM B-W
-               MOVE R-VAL TO X-TXT
-               MOVE R-VL TO X-LEN
-               PERFORM B-X
-               MOVE ",~" TO W-LIT
-               PERFORM B-W
-               MOVE SU-TXT TO X-TXT
-               MOVE SU-L TO X-LEN
-               PERFORM B-X
-               MOVE ")" TO W-LIT
-               PERFORM B-W
-               PERFORM B-TOX
-               MOVE X-TXT TO SU-TXT
-               MOVE X-LEN TO SU-L
+               PERFORM COMBINE
+               PERFORM OA-TO-SU
                PERFORM ADVANCE
                PERFORM PARSE-TARGETS
                PERFORM CHECK-NO-SIZE-ERROR
@@ -3731,6 +4163,8 @@
                PERFORM CHECK-NO-SIZE-ERROR
                MOVE S1-VAL TO SU-TXT
                MOVE S1-VL TO SU-L
+               MOVE S1-DIV TO SU-DIV
+               MOVE S1-SCL TO SU-SCL
                PERFORM OPEN-VALUE-BLOCK
                MOVE "rt_div(" TO W-LIT
                PERFORM STORE-TARGETS
@@ -3743,36 +4177,36 @@
                END-IF
                MOVE DL-ENT(1) TO R-GRP
                PERFORM NEED-NUMERIC
-               MOVE 6 TO B-IX
-               PERFORM B-CLR
-               MOVE "rt_div(" TO W-LIT
-               PERFORM B-W
                IF W-DIVBY = "Y"
-                   MOVE S1-VAL TO X-TXT
-                   MOVE S1-VL TO X-LEN
                    MOVE R-VAL TO FR-TXT
                    MOVE R-VL TO FR-L
+                   MOVE R-DIV TO FR-DIV
+                   MOVE R-SCL TO FR-SCL
                    MOVE S1-VAL TO BY-TXT
                    MOVE S1-VL TO BY-L
+                   MOVE S1-DIV TO BY-DIV
+                   MOVE S1-SCL TO BY-SCL
                ELSE
-                   MOVE R-VAL TO X-TXT
-                   MOVE R-VL TO X-LEN
                    MOVE S1-VAL TO FR-TXT
                    MOVE S1-VL TO FR-L
+                   MOVE S1-DIV TO FR-DIV
+                   MOVE S1-SCL TO FR-SCL
                    MOVE R-VAL TO BY-TXT
                    MOVE R-VL TO BY-L
+                   MOVE R-DIV TO BY-DIV
+                   MOVE R-SCL TO BY-SCL
                END-IF
-               PERFORM B-X
-               MOVE ",~" TO W-LIT
-               PERFORM B-W
-               MOVE FR-TXT TO X-TXT
-               MOVE FR-L TO X-LEN
-               PERFORM B-X
-               MOVE ")" TO W-LIT
-               PERFORM B-W
-               PERFORM B-TOX
-               MOVE X-TXT TO SU-TXT
-               MOVE X-LEN TO SU-L
+               MOVE BY-TXT TO OA-TXT
+               MOVE BY-L TO OA-L
+               MOVE BY-DIV TO OA-DIV
+               MOVE BY-SCL TO OA-SCL
+               MOVE FR-TXT TO OB-TXT
+               MOVE FR-L TO OB-L
+               MOVE FR-DIV TO OB-DIV
+               MOVE FR-SCL TO OB-SCL
+               MOVE "rt_div(" TO W-LIT
+               PERFORM COMBINE
+               PERFORM OA-TO-SU
                MOVE "GIVING" TO W-NAME
                PERFORM EXPECT-WORD
                PERFORM PARSE-TARGETS
@@ -3798,32 +4232,47 @@
                END-IF
                PERFORM CLOSE-VALUE-BLOCK
            END-IF.
-      * remainder := dividend - stored quotient * divisor
-      * (dividend in BY-TXT, divisor in FR-TXT, quotient in SV-GRP)
+      * remainder := dividend - quotient * divisor, the quotient cut
+      * to the decimal places of its GIVING item (in SV-GRP); dividend
+      * in BY, divisor in FR, remainder item in TM-GRP
        GEN-REMAINDER.
+           MOVE BY-TXT TO TD-TXT
+           MOVE BY-L TO TD-L
+           MOVE BY-DIV TO TD-DIV
+           MOVE BY-SCL TO TD-SCL
+           PERFORM TO-DEC
+           MOVE DX-TXT TO DA-TXT
+           MOVE DX-L TO DA-L
+           MOVE FR-TXT TO TD-TXT
+           MOVE FR-L TO TD-L
+           MOVE FR-DIV TO TD-DIV
+           MOVE FR-SCL TO TD-SCL
+           PERFORM TO-DEC
            MOVE SV-GRP TO R-GRP
            MOVE 6 TO B-IX
            PERFORM B-CLR
-           MOVE "rt_sub(" TO W-LIT
+           MOVE "rt_drem(" TO W-LIT
            PERFORM B-W
-           MOVE BY-TXT TO X-TXT
-           MOVE BY-L TO X-LEN
-           PERFORM B-X
-           MOVE ",~rt_mul(" TO W-LIT
-           PERFORM B-W
-           MOVE R-VAL TO X-TXT
-           MOVE R-VL TO X-LEN
+           MOVE DA-TXT TO X-TXT
+           MOVE DA-L TO X-LEN
            PERFORM B-X
            MOVE ",~" TO W-LIT
            PERFORM B-W
-           MOVE FR-TXT TO X-TXT
-           MOVE FR-L TO X-LEN
+           MOVE DX-TXT TO X-TXT
+           MOVE DX-L TO X-LEN
            PERFORM B-X
-           MOVE "))" TO W-LIT
+           MOVE ",~" TO W-LIT
+           PERFORM B-W
+           MOVE R-SCL TO W-NUM
+           PERFORM B-N
+           MOVE ")" TO W-LIT
            PERFORM B-W
            PERFORM B-TOX
            MOVE X-TXT TO V-TXT
            MOVE X-LEN TO V-L
+           MOVE "D" TO V-DIV
+           MOVE 0 TO V-SCL
+           MOVE "N" TO W-RND
            MOVE TM-GRP TO R-GRP
            PERFORM GEN-STORE.
       *----------------------------------------------------------------
@@ -4181,6 +4630,10 @@
                     AND NT-TXT = "TIMES"
                    PERFORM PARSE-OPND
                    PERFORM NEED-NUMERIC
+                   IF R-SCL NOT = 0 OR R-DIV NOT = "N"
+                       MOVE "TIMES needs an integer" TO ER-MSG
+                       PERFORM FATAL
+                   END-IF
                    PERFORM ADVANCE
                    MOVE "Y" TO W-LH
                    PERFORM NEW-TIMER
@@ -4231,12 +4684,16 @@
            PERFORM NEED-NUMERIC
            MOVE R-VAL TO FR-TXT
            MOVE R-VL TO FR-L
+           MOVE R-DIV TO FR-DIV
+           MOVE R-SCL TO FR-SCL
            MOVE "BY" TO W-NAME
            PERFORM EXPECT-WORD
            PERFORM PARSE-EXPR
            PERFORM NEED-NUMERIC
            MOVE R-VAL TO BY-TXT
            MOVE R-VL TO BY-L
+           MOVE R-DIV TO BY-DIV
+           MOVE R-SCL TO BY-SCL
            MOVE "UNTIL" TO W-NAME
            PERFORM EXPECT-WORD
            PERFORM PARSE-COND
@@ -4246,35 +4703,47 @@
            END-IF
            MOVE SV-GRP TO R-GRP
            MOVE "Y" TO W-LH
+           MOVE "N" TO W-RND
+           MOVE FR-TXT TO TD-TXT
+           MOVE FR-L TO TD-L
+           MOVE FR-DIV TO TD-DIV
+           MOVE FR-SCL TO TD-SCL
+           PERFORM MK-STORE
+           MOVE ST-TXT TO LV-I-TXT
+           MOVE ST-L TO LV-I-L
+           MOVE R-VAL TO OA-TXT
+           MOVE R-VL TO OA-L
+           MOVE R-DIV TO OA-DIV
+           MOVE R-SCL TO OA-SCL
+           MOVE BY-TXT TO OB-TXT
+           MOVE BY-L TO OB-L
+           MOVE BY-DIV TO OB-DIV
+           MOVE BY-SCL TO OB-SCL
+           MOVE "rt_add(" TO W-LIT
+           PERFORM COMBINE
+           MOVE OA-TXT TO TD-TXT
+           MOVE OA-L TO TD-L
+           MOVE OA-DIV TO TD-DIV
+           MOVE OA-SCL TO TD-SCL
+           PERFORM MK-STORE
            MOVE 6 TO B-IX
            PERFORM B-CLR
-           MOVE "for~(rt_sz(" TO W-LIT
+           MOVE "for~(" TO W-LIT
            PERFORM B-W
-           PERFORM B-RALS
-           MOVE ",~" TO W-LIT
-           PERFORM B-W
-           MOVE FR-TXT TO X-TXT
-           MOVE FR-L TO X-LEN
+           MOVE LV-I-TXT TO X-TXT
+           MOVE LV-I-L TO X-LEN
            PERFORM B-X
-           MOVE ");~!" TO W-LIT
+           MOVE ";~!" TO W-LIT
            PERFORM B-W
            MOVE C-TXT TO X-TXT
            MOVE C-L TO X-LEN
            PERFORM B-X
-           MOVE ";~rt_sz(" TO W-LIT
+           MOVE ";~" TO W-LIT
            PERFORM B-W
-           PERFORM B-RALS
-           MOVE ",~rt_add(" TO W-LIT
-           PERFORM B-W
-           MOVE R-VAL TO X-TXT
-           MOVE R-VL TO X-LEN
+           MOVE ST-TXT TO X-TXT
+           MOVE ST-L TO X-LEN
            PERFORM B-X
-           MOVE ",~" TO W-LIT
-           PERFORM B-W
-           MOVE BY-TXT TO X-TXT
-           MOVE BY-L TO X-LEN
-           PERFORM B-X
-           MOVE ")))" TO W-LIT
+           MOVE ")" TO W-LIT
            PERFORM B-W.
       * address, length, sign of R into the current builder
        B-RALS.
@@ -4462,6 +4931,17 @@
                    MOVE "cannot DISPLAY that" TO ER-MSG
                    PERFORM FATAL
                WHEN R-KND = "D" AND R-CLS = "N" AND R-RM = "N"
+                    AND R-SCL NOT = 0
+                   MOVE "rt_dispd(" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-RALS
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   MOVE R-SCL TO W-NUM
+                   PERFORM O-N
+                   MOVE ");" TO W-LIT
+                   PERFORM O-W
+               WHEN R-KND = "D" AND R-CLS = "N" AND R-RM = "N"
                     AND R-SGN = "1"
                    MOVE "rt_dispsn(" TO W-LIT
                    PERFORM O-W
@@ -4574,6 +5054,8 @@
            MOVE 0 TO R-ITM
            MOVE 0 TO R-LTL
            MOVE 0 TO R-VL
+           MOVE "N" TO R-DIV
+           MOVE 0 TO R-SCL
            PERFORM NUM-TO-TXT
            MOVE N-TXT TO R-LNX
            MOVE N-L TO R-NL

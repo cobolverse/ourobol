@@ -28,7 +28,7 @@ explicit stacks (`ES-`/`OS-` and `CS-`/`CO-`), and nesting of statements
 is a scope stack (`SC-TABLE`: if, else, inline perform, evaluate, read).
 A period closes every open scope; `END-IF` and friends close theirs.
 
-Helpers pass text through six builders (`BLD-T`), and each paragraph
+Helpers pass text through seven builders (`BLD-T`), and each paragraph
 that builds text owns one, so `PARSE-OPND` (builder 1) can call
 `PARSE-MINI` (builder 2) in the middle of an address.
 
@@ -42,10 +42,23 @@ that builds text owns one, so `PARSE-OPND` (builder 1) can call
   one into a 64-bit integer and `rt_sz` stores one, truncating high-order
   digits as COBOL does.
 - **Arithmetic** is `rt_add`, `rt_sub`, `rt_mul`, `rt_div`, `rt_pow`, which
-  stop the program on 64-bit overflow. COBOL keeps the fraction of a
-  quotient in intermediate results, and ourobol has no decimals yet, so it
-  refuses to compile a quotient that feeds more arithmetic. A quotient
-  stored directly truncates, which is what COBOL does too.
+  stop the program on 64-bit overflow. A quotient stored directly in an
+  integer item truncates, which is what COBOL does too.
+- **Decimals** keep their digits in storage like any number, and the
+  compiler knows each item's scale (the digits after `V`). An expression
+  whose operands are all integers and that uses no quotient in further
+  arithmetic is still plain 64-bit C, so integer programs (ourobol
+  among them) compile exactly as before. Anything else runs on `rtd`, a
+  128-bit integer with a scale: `rt_dk` makes one from a scaled value,
+  `rt_dadd`, `rt_dsub`, `rt_dmul`, `rt_ddiv`, `rt_dpow` combine them, and
+  `rt_dsz` stores one, truncating or `ROUNDED`. A quotient keeps as many
+  digits as fit in 38, which is where GnuCOBOL's own results come from:
+  `1 / 3 * 3` is `0.99...`, not 1. `rt_drem` is `REMAINDER` (the dividend
+  less the quotient, cut to its item's decimal places, times the divisor),
+  and `rt_mvanv` is a `MOVE` of alphanumeric text into a decimal item.
+  Each value the compiler builds carries one byte that says which of the
+  three it is: an integer, an integer quotient `rt_div(a, b)` that may
+  still turn into `rt_dq(a, b)`, or an `rtd`.
 - **Paragraphs** are C labels `P_n:` in one `main`. `PERFORM` pushes a
   return address (`&&R_k`, GNU C's labels as values) and the number of the
   last paragraph of the range, then jumps. The end of every paragraph
