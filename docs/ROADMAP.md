@@ -14,4 +14,5 @@ Each item is refused today with a message that names it.
 8. **Syntax**: free format, continuation lines, `COPY`, qualification
    (`OF`/`IN`), abbreviated combined relations (`A = 1 OR 2`), `EVALUATE
    ... ALSO`, `PERFORM VARYING ... AFTER`, `ON SIZE ERROR`, `INITIALIZE`.
-9. **Bootstraps**: cobol2rust and ferrobol (see their issues).
+9. **Bootstraps**: cobol2rust (iladin/cobol2rust#10) and ferrobol
+   (iladin/ferrobol#6).

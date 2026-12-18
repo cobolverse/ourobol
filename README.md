@@ -78,8 +78,8 @@ yet). The list of what is missing is [docs/ROADMAP.md](docs/ROADMAP.md).
 |---|---|---|
 | gcobol 16.0.1 | yes | yes |
 | GnuCOBOL 3.2 | yes | yes |
-| cobol2rust | not yet: iladin/cobol2rust issue | — |
-| ferrobol | not yet: iladin/ferrobol issue | — |
+| cobol2rust | not yet: [iladin/cobol2rust#10](https://github.com/iladin/cobol2rust/issues/10) | — |
+| ferrobol | not yet: [iladin/ferrobol#6](https://github.com/iladin/ferrobol/issues/6) | — |
 
 Known stage-0 bug: gcobol 16 stores 0 as the remainder of `DIVIDE -100 BY 7
 GIVING Q REMAINDER R` (it should be -2). ourobol's source never divides a
