@@ -1,0 +1,69 @@
+# How ourobol works
+
+ourobol is one COBOL program, `src/ourobol.cob`. It reads `ouro-in.cob`
+and writes `ouro-out.c` in its working directory (`bin/ourobol-c` hides
+that). The C includes `rt/ouro.h` and nothing else.
+
+## Passes
+
+1. **LEX-ALL** reads the source line by line and fills `TK-TABLE`: type,
+   position of the text in `TX-HEAP`, length, line and column. Words are
+   upper-cased; literals keep their case, with doubled quotes collapsed. The
+   word after `PIC` is read raw, so `X(5)` stays one token.
+2. **PARSE-ID-DIV, PARSE-ENV-DIV, PARSE-DATA-DIV** read the first three
+   divisions into the file table (`F-TABLE`) and the data table
+   (`D-TABLE`): level, parent, class, digits, sign, `OCCURS`,
+   `REDEFINES`, the token of the `VALUE`.
+3. **LAYOUT-DATA** works out lengths bottom-up (a group is the sum of its
+   children times their `OCCURS`) and offsets top-down. Each FD's records
+   share one area as long as the longest.
+4. **SCAN-PARAS** numbers the paragraphs and sections: any word in Area A
+   (columns 8-11) of the PROCEDURE DIVISION.
+5. **GEN-PROLOGUE, GEN-INIT, GEN-PROC** write C. The PROCEDURE DIVISION is
+   read once, a statement at a time, and C comes out as it goes.
+
+COBOL paragraphs can't recurse and have no locals, so the parser can't be
+recursive descent. Expressions and conditions use shunting-yard with
+explicit stacks (`ES-`/`OS-` and `CS-`/`CO-`), and nesting of statements
+is a scope stack (`SC-TABLE`: if, else, inline perform, evaluate, read).
+A period closes every open scope; `END-IF` and friends close theirs.
+
+Helpers pass text through six builders (`BLD-T`), and each paragraph
+that builds text owns one, so `PARSE-OPND` (builder 1) can call
+`PARSE-MINI` (builder 2) in the middle of an address.
+
+## The generated C
+
+- **Storage** is `static unsigned char ws[N]`, laid out exactly as the DATA
+  DIVISION says, so group moves, `REDEFINES` and reference modification are
+  plain byte operations.
+- **Numbers** are `USAGE DISPLAY`: ASCII digits, sign overpunched on the
+  last byte as GnuCOBOL does (`0x70 + digit` when negative). `rt_gz` reads
+  one into a 64-bit integer and `rt_sz` stores one, truncating high-order
+  digits as COBOL does.
+- **Arithmetic** is `rt_add`, `rt_sub`, `rt_mul`, `rt_div`, `rt_pow`, which
+  stop the program on 64-bit overflow. COBOL keeps the fraction of a
+  quotient in intermediate results, and ourobol has no decimals yet, so it
+  refuses to compile a quotient that feeds more arithmetic. A quotient
+  stored directly truncates, which is what COBOL does too.
+- **Paragraphs** are C labels `P_n:` in one `main`. `PERFORM` pushes a
+  return address (`&&R_k`, GNU C's labels as values) and the number of the
+  last paragraph of the range, then jumps. The end of every paragraph
+  (`E_n:`) pops and returns if the top of the stack ends there, and falls
+  through otherwise. That gives `PERFORM THRU`, sections, fall-through and
+  `GO TO` the semantics they have in GnuCOBOL.
+- **Loops** are C `for` loops. `n TIMES` counts in `rt_tm[k]`, one counter
+  per `PERFORM`, because a C local would end its life when control jumps
+  out to the performed paragraph.
+- **Subscripts and reference modification** are checked at run time
+  (`rt_ix`, `rt_rs`, `rt_rl`).
+
+## Self-hosting
+
+`make` builds stage 0 with gcobol, lets stage 0 translate ourobol, builds
+that (stage 1), lets stage 1 translate ourobol, and compares the two C
+files. They must be identical: stage 0 and stage 1 are different
+implementations of the same COBOL program, one compiled by gcobol and one
+by ourobol, so any disagreement is a bug in one of the two compilers.
+`make ddc` does the same with every other bootstrap compiler. This is
+David A. Wheeler's diverse double-compiling.

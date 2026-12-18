@@ -1,0 +1,6 @@
+open 00
+01 [first line          ] fir
+02 [ABCsecond           ] ABC
+03 [   indented         ]    
+04 [appended            ] app
+eof 10

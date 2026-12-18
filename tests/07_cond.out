@@ -1,0 +1,19 @@
+A = B
+A = ABC  
+A > ABB
+A < ABD
+A not spaces
+tail spaces
+N negative
+N + 10 positive
+U numeric
+T not numeric
+T(1:2) numeric
+A alphabetic
+41 < U <= 42
+U = '042'
+arithmetic in conditions
+not 1 or 2
+EQUAL 42
+ZERO < U
+U is 42

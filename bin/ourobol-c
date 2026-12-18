@@ -1,0 +1,13 @@
+#!/bin/sh
+# bin/ourobol-c COMPILER SOURCE.cob OUTPUT.c
+# Runs an ourobol compiler binary (it reads ouro-in.cob and writes
+# ouro-out.c in its working directory) on SOURCE.cob, in a scratch dir.
+set -e
+compiler=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+src=$2
+out=$3
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp "$src" "$tmp/ouro-in.cob"
+(cd "$tmp" && "$compiler")
+cp "$tmp/ouro-out.c" "$out"
