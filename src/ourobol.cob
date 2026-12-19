@@ -93,6 +93,9 @@
       *---------------------------------------------------------------
       * Data items. D-CLS: A alphanumeric, N numeric, G group,
       * C condition name (level 88). D-SGN "1" when signed.
+      * D-USE: D DISPLAY, P PACKED-DECIMAL, B BINARY (big-endian,
+      * cut to its digits), N and U COMP-5 and BINARY-CHAR and the
+      * like (native byte order, signed and unsigned).
       * D-VT is the token of the VALUE clause, D-VN how many values.
       *---------------------------------------------------------------
        01 D-N                      PIC 9(5) VALUE 0.
@@ -114,6 +117,7 @@
                10 D-FIL            PIC 9(3).
                10 D-LIN            PIC 9(6).
                10 D-SCL            PIC 99.
+               10 D-USE            PIC X.
        01 WS-SIZE                  PIC 9(9) VALUE 0.
        01 LS-N                     PIC 99 VALUE 0.
        01 LS-TABLE.
@@ -165,7 +169,7 @@
                10 SC-TYP           PIC X.
                10 SC-ST            PIC 9.
                10 SC-SK            PIC X.
-               10 SC-SUBJ          PIC X(3288).
+               10 SC-SUBJ          PIC X(3304).
       *---------------------------------------------------------------
       * An operand, as PARSE-OPND leaves it in R-GRP. R-KND: D data,
       * N numeric literal, A alphanumeric literal, F figurative,
@@ -183,7 +187,7 @@
            05 R-CLS                PIC X.
            05 R-PCL                PIC X.
            05 R-ITM                PIC 9(5).
-           05 R-SGN                PIC X.
+           05 R-SGN                PIC X(16).
            05 R-RM                 PIC X.
            05 R-FIG                PIC X(3).
            05 R-DIV                PIC X.
@@ -196,12 +200,13 @@
            05 R-VL                 PIC 9(4).
            05 R-VAL                PIC X(1500).
            05 R-SCL                PIC 99.
+           05 R-USE                PIC X.
        01 S1-GRP.
            05 S1-KND               PIC X.
            05 S1-CLS               PIC X.
            05 S1-PCL               PIC X.
            05 S1-ITM               PIC 9(5).
-           05 S1-SGN               PIC X.
+           05 S1-SGN               PIC X(16).
            05 S1-RM                PIC X.
            05 S1-FIG               PIC X(3).
            05 S1-DIV               PIC X.
@@ -214,12 +219,13 @@
            05 S1-VL                PIC 9(4).
            05 S1-VAL               PIC X(1500).
            05 S1-SCL               PIC 99.
+           05 S1-USE               PIC X.
        01 CL-GRP.
            05 CL-KND               PIC X.
            05 CL-CLS               PIC X.
            05 CL-PCL               PIC X.
            05 CL-ITM               PIC 9(5).
-           05 CL-SGN               PIC X.
+           05 CL-SGN               PIC X(16).
            05 CL-RM                PIC X.
            05 CL-FIG               PIC X(3).
            05 CL-DIV               PIC X.
@@ -232,12 +238,13 @@
            05 CL-VL                PIC 9(4).
            05 CL-VAL               PIC X(1500).
            05 CL-SCL               PIC 99.
+           05 CL-USE               PIC X.
        01 CR-GRP.
            05 CR-KND               PIC X.
            05 CR-CLS               PIC X.
            05 CR-PCL               PIC X.
            05 CR-ITM               PIC 9(5).
-           05 CR-SGN               PIC X.
+           05 CR-SGN               PIC X(16).
            05 CR-RM                PIC X.
            05 CR-FIG               PIC X(3).
            05 CR-DIV               PIC X.
@@ -250,11 +257,12 @@
            05 CR-VL                PIC 9(4).
            05 CR-VAL               PIC X(1500).
            05 CR-SCL               PIC 99.
-       01 TM-GRP                   PIC X(3288).
-       01 SV-GRP                   PIC X(3288).
+           05 CR-USE               PIC X.
+       01 TM-GRP                   PIC X(3304).
+       01 SV-GRP                   PIC X(3304).
        01 DL-N                     PIC 99.
        01 DL-TABLE.
-           05 DL-ENT OCCURS 16     PIC X(3288).
+           05 DL-ENT OCCURS 16     PIC X(3304).
       * dimensions of the item being addressed, innermost first
        01 DM-N                     PIC 99.
        01 DM-TABLE.
@@ -408,6 +416,12 @@
        01 W-INIT                   PIC X.
        01 W-ISCL                   PIC X.
        01 W-VERB                   PIC X(32).
+      * FMT-OF: the format argument of item W-FX, as C text
+       01 W-FX                     PIC 9(5).
+       01 W-ISUS                   PIC X.
+       01 W-FMT                    PIC X(16).
+       01 W-FP                     PIC 99.
+       01 W-D2                     PIC 99.
        01 W-DOT                    PIC X.
        01 W-RND                    PIC X.
        01 W-DEC                    PIC X.
@@ -991,6 +1005,13 @@
            MOVE S1-VL TO X-LEN
            MOVE S1-VAL TO X-TXT
            PERFORM O-X.
+      * MOVE into an unsigned COMP-5 item takes the absolute value,
+      * where arithmetic wraps: format flag 8
+       O-MVFLAG.
+           IF R-USE = "U"
+               MOVE "|8" TO W-LIT
+               PERFORM O-W
+           END-IF.
       * address, length and sign of R, as C arguments
        O-RALS.
            PERFORM O-RADR
@@ -1198,6 +1219,24 @@
               OR CT-TXT = "OCCURS" OR CT-TXT = "REDEFINES"
               OR CT-TXT = "USAGE" OR CT-TXT = "DISPLAY")
                MOVE "Y" TO W-ISCL
+           END-IF
+           IF CT-TYP = "W"
+               PERFORM CHK-USAGE
+               IF W-ISUS = "Y"
+                   MOVE "Y" TO W-ISCL
+               END-IF
+           END-IF.
+      * W-ISUS := "Y" when CT names a USAGE
+       CHK-USAGE.
+           MOVE "N" TO W-ISUS
+           IF CT-TXT = "COMP" OR CT-TXT = "COMPUTATIONAL"
+              OR CT-TXT = "COMP-3" OR CT-TXT = "COMPUTATIONAL-3"
+              OR CT-TXT = "PACKED-DECIMAL" OR CT-TXT = "BINARY"
+              OR CT-TXT = "COMP-4" OR CT-TXT = "COMPUTATIONAL-4"
+              OR CT-TXT = "COMP-5" OR CT-TXT = "COMPUTATIONAL-5"
+              OR CT-TXT = "BINARY-CHAR" OR CT-TXT = "BINARY-SHORT"
+              OR CT-TXT = "BINARY-LONG" OR CT-TXT = "BINARY-DOUBLE"
+               MOVE "Y" TO W-ISUS
            END-IF.
       *
        PARSE-ENTRY.
@@ -1224,6 +1263,7 @@
            MOVE 0 TO D-DIG(D-N)
            MOVE 0 TO D-SCL(D-N)
            MOVE "0" TO D-SGN(D-N)
+           MOVE "D" TO D-USE(D-N)
            MOVE 0 TO D-OCC(D-N)
            MOVE 0 TO D-RED(D-N)
            MOVE 0 TO D-VT(D-N)
@@ -1296,6 +1336,9 @@
            PERFORM UNTIL CT-TYP = "."
                PERFORM PARSE-CLAUSE
            END-PERFORM
+           IF D-USE(D-N) NOT = "D"
+               PERFORM FIX-USAGE
+           END-IF
            PERFORM ADVANCE
            IF E-LVL = 88 AND D-VT(D-N) = 0
                MOVE "level 88 needs a VALUE" TO ER-MSG
@@ -1380,19 +1423,164 @@
                    IF CT-TXT = "IS"
                        PERFORM ADVANCE
                    END-IF
-                   IF CT-TXT NOT = "DISPLAY"
-                       MOVE "only USAGE DISPLAY is supported"
+                   PERFORM CHK-USAGE
+                   IF W-ISUS = "N" AND CT-TXT NOT = "DISPLAY"
+                       MOVE "this USAGE is not supported (ROADMAP)"
                            TO ER-MSG
                        PERFORM FATAL
                    END-IF
-                   PERFORM ADVANCE
+                   PERFORM USAGE-WORD
                WHEN CT-TXT = "DISPLAY"
-                   PERFORM ADVANCE
+                   PERFORM USAGE-WORD
+               WHEN CT-TYP = "W"
+                    AND (CT-TXT = "COMP" OR CT-TXT = "COMPUTATIONAL"
+                    OR CT-TXT = "COMP-3" OR CT-TXT = "COMPUTATIONAL-3"
+                    OR CT-TXT = "PACKED-DECIMAL" OR CT-TXT = "BINARY"
+                    OR CT-TXT = "COMP-4" OR CT-TXT = "COMPUTATIONAL-4"
+                    OR CT-TXT = "COMP-5" OR CT-TXT = "COMPUTATIONAL-5"
+                    OR CT-TXT = "BINARY-CHAR" OR CT-TXT = "BINARY-SHORT"
+                    OR CT-TXT = "BINARY-LONG"
+                    OR CT-TXT = "BINARY-DOUBLE")
+                   PERFORM USAGE-WORD
+               WHEN CT-TYP = "W"
+                    AND (CT-TXT = "COMP-1" OR CT-TXT = "COMP-2"
+                    OR CT-TXT = "COMPUTATIONAL-1"
+                    OR CT-TXT = "COMPUTATIONAL-2" OR CT-TXT = "COMP-6"
+                    OR CT-TXT = "COMP-X" OR CT-TXT = "FLOAT-SHORT"
+                    OR CT-TXT = "FLOAT-LONG" OR CT-TXT = "INDEX"
+                    OR CT-TXT = "POINTER" OR CT-TXT = "NATIONAL")
+                   MOVE "this USAGE is not supported (ROADMAP)"
+                       TO ER-MSG
+                   PERFORM FATAL
                WHEN OTHER
                    MOVE "unsupported clause in data description"
                        TO ER-MSG
                    PERFORM FATAL
            END-EVALUATE.
+      * CT is a USAGE word for item D-N; advances past it
+       USAGE-WORD.
+           EVALUATE CT-TXT
+               WHEN "DISPLAY"
+                   MOVE "D" TO D-USE(D-N)
+               WHEN "COMP-3"
+               WHEN "COMPUTATIONAL-3"
+               WHEN "PACKED-DECIMAL"
+                   MOVE "P" TO D-USE(D-N)
+               WHEN "COMP-5"
+               WHEN "COMPUTATIONAL-5"
+                   MOVE "N" TO D-USE(D-N)
+               WHEN "BINARY-CHAR"
+                   MOVE "1" TO D-USE(D-N)
+               WHEN "BINARY-SHORT"
+                   MOVE "2" TO D-USE(D-N)
+               WHEN "BINARY-LONG"
+                   MOVE "4" TO D-USE(D-N)
+               WHEN "BINARY-DOUBLE"
+                   MOVE "8" TO D-USE(D-N)
+               WHEN OTHER
+                   MOVE "B" TO D-USE(D-N)
+           END-EVALUATE
+           PERFORM ADVANCE
+           IF D-USE(D-N) = "1" OR D-USE(D-N) = "2"
+              OR D-USE(D-N) = "4" OR D-USE(D-N) = "8"
+               MOVE "1" TO D-SGN(D-N)
+               IF CT-TXT = "SIGNED" AND CT-TYP = "W"
+                   PERFORM ADVANCE
+               ELSE
+                   IF CT-TXT = "UNSIGNED" AND CT-TYP = "W"
+                       MOVE "0" TO D-SGN(D-N)
+                       PERFORM ADVANCE
+                   END-IF
+               END-IF
+           END-IF.
+      * item D-N has a USAGE other than DISPLAY: its length and kind
+       FIX-USAGE.
+           IF D-USE(D-N) = "1" OR D-USE(D-N) = "2"
+              OR D-USE(D-N) = "4" OR D-USE(D-N) = "8"
+               IF D-CLS(D-N) NOT = "G"
+                   MOVE "BINARY-CHAR and the like take no PICTURE"
+                       TO ER-MSG
+                   PERFORM FATAL
+               END-IF
+               MOVE "N" TO D-CLS(D-N)
+               MOVE 0 TO D-SCL(D-N)
+               EVALUATE D-USE(D-N)
+                   WHEN "1"
+                       MOVE 1 TO D-LEN(D-N)
+                       MOVE 2 TO D-DIG(D-N)
+                   WHEN "2"
+                       MOVE 2 TO D-LEN(D-N)
+                       MOVE 4 TO D-DIG(D-N)
+                   WHEN "4"
+                       MOVE 4 TO D-LEN(D-N)
+                       MOVE 9 TO D-DIG(D-N)
+                   WHEN OTHER
+                       MOVE 8 TO D-LEN(D-N)
+                       MOVE 18 TO D-DIG(D-N)
+               END-EVALUATE
+               MOVE "N" TO D-USE(D-N)
+           ELSE
+               IF D-CLS(D-N) = "G"
+                   MOVE "USAGE on a group item (ROADMAP)" TO ER-MSG
+                   PERFORM FATAL
+               END-IF
+               IF D-CLS(D-N) NOT = "N"
+                   MOVE "this USAGE needs a numeric PICTURE" TO ER-MSG
+                   PERFORM FATAL
+               END-IF
+               IF D-USE(D-N) = "P"
+                   MOVE 1 TO D-LEN(D-N)
+                   MOVE D-DIG(D-N) TO W-D2
+                   PERFORM UNTIL W-D2 < 2
+                       ADD 1 TO D-LEN(D-N)
+                       SUBTRACT 2 FROM W-D2
+                   END-PERFORM
+               ELSE
+                   EVALUATE TRUE
+                       WHEN D-DIG(D-N) <= 2
+                           MOVE 1 TO D-LEN(D-N)
+                       WHEN D-DIG(D-N) <= 4
+                           MOVE 2 TO D-LEN(D-N)
+                       WHEN D-DIG(D-N) <= 9
+                           MOVE 4 TO D-LEN(D-N)
+                       WHEN OTHER
+                           MOVE 8 TO D-LEN(D-N)
+                   END-EVALUATE
+               END-IF
+           END-IF
+           IF D-USE(D-N) = "N" AND D-SGN(D-N) = "0"
+               MOVE "U" TO D-USE(D-N)
+           END-IF.
+      * W-FMT := the format argument of numeric item W-FX for rt_gz,
+      * rt_sz and the like: its sign flag when it is DISPLAY, else
+      * RT_P(digits,signed), RT_B(...) or RT_N(...)
+       FMT-OF.
+           MOVE SPACES TO W-FMT
+           IF D-USE(W-FX) = "D"
+               MOVE D-SGN(W-FX) TO W-FMT
+           ELSE
+               EVALUATE D-USE(W-FX)
+                   WHEN "P"
+                       MOVE "RT_P(" TO W-FMT
+                   WHEN "B"
+                       MOVE "RT_B(" TO W-FMT
+                   WHEN OTHER
+                       MOVE "RT_N(" TO W-FMT
+               END-EVALUATE
+               MOVE D-DIG(W-FX) TO W-D2
+               IF W-D2 < 10
+                   MOVE W-D2(2:1) TO W-FMT(6:1)
+                   MOVE 7 TO W-FP
+               ELSE
+                   MOVE W-D2 TO W-FMT(6:2)
+                   MOVE 8 TO W-FP
+               END-IF
+               MOVE "," TO W-FMT(W-FP:1)
+               ADD 1 TO W-FP
+               MOVE D-SGN(W-FX) TO W-FMT(W-FP:1)
+               ADD 1 TO W-FP
+               MOVE ")" TO W-FMT(W-FP:1)
+           END-IF.
       * the PICTURE string in CT-TXT describes item D-N
        PARSE-PIC.
            MOVE 0 TO PC-X
@@ -1753,6 +1941,7 @@
            MOVE "N" TO R-DIV
            MOVE "0" TO R-SGN
            MOVE 0 TO R-SCL
+           MOVE "D" TO R-USE
            EVALUATE TRUE
                WHEN CT-TYP = "N"
                    PERFORM OPND-NUMLIT
@@ -1926,7 +2115,10 @@
                MOVE D-CLS(W-DI) TO R-CLS
                MOVE D-CLS(W-DI) TO R-PCL
            END-IF
-           MOVE D-SGN(W-PI) TO R-SGN
+           MOVE W-PI TO W-FX
+           PERFORM FMT-OF
+           MOVE W-FMT TO R-SGN
+           MOVE D-USE(W-PI) TO R-USE
            MOVE D-SCL(W-PI) TO R-SCL
            MOVE 0 TO DM-N
            MOVE W-DI TO W-K
@@ -2162,7 +2354,9 @@
                        PERFORM B-N
                        MOVE ",~" TO W-LIT
                        PERFORM B-W
-                       MOVE D-SGN(W-K) TO W-LIT
+                       MOVE W-K TO W-FX
+                       PERFORM FMT-OF
+                       MOVE W-FMT TO W-LIT
                        PERFORM B-W
                        MOVE ")" TO W-LIT
                        PERFORM B-W
@@ -2231,6 +2425,7 @@
                MOVE "N" TO R-CLS
                MOVE "N" TO R-RM
                MOVE "0" TO R-SGN
+               MOVE "D" TO R-USE
                MOVE 0 TO R-ITM
                MOVE 0 TO R-AL
                MOVE 0 TO R-NL
@@ -2418,7 +2613,7 @@
            MOVE OA-SCL TO ES-SCL(ES-N).
       *----------------------------------------------------------------
       * Numeric values as C text. A value with no decimal places and
-      * no quotient feeding more arithmetic stays an rtn (64 bits),
+      * no quotient feeding more arithmetic stays an rtn (128 bits),
       * so integer programs get the C they always did. Anything else
       * becomes an rtd: a 38-digit integer with its scale, worked on
       * by the rt_d* functions in ouro.h.
@@ -3106,6 +3301,14 @@
                            TO ER-MSG
                        PERFORM FATAL
                    END-IF
+                   IF (CL-KND = "D" AND CL-CLS = "N"
+                       AND CL-USE NOT = "D")
+                     OR (CR-KND = "D" AND CR-CLS = "N"
+                         AND CR-USE NOT = "D")
+                       MOVE "packed or binary compared as alphanumeric"
+                           TO ER-MSG
+                       PERFORM FATAL
+                   END-IF
                    IF (CL-KND = "D" AND CL-CLS = "N" AND CL-SGN = "1")
                      OR (CR-KND = "D" AND CR-CLS = "N"
                          AND CR-SGN = "1")
@@ -3262,6 +3465,7 @@
                MOVE SPACES TO S1-GRP
                MOVE "F" TO S1-KND
                MOVE "F" TO S1-CLS
+               MOVE "D" TO S1-USE
                MOVE 0 TO S1-AL
                MOVE 0 TO S1-NL
                MOVE 0 TO S1-VL
@@ -3317,7 +3521,10 @@
            MOVE D-CLS(W-IK) TO R-CLS
            MOVE D-CLS(W-IK) TO R-PCL
            MOVE W-IK TO R-ITM
-           MOVE D-SGN(W-IK) TO R-SGN
+           MOVE W-IK TO W-FX
+           PERFORM FMT-OF
+           MOVE W-FMT TO R-SGN
+           MOVE D-USE(W-IK) TO R-USE
            MOVE "N" TO R-RM
            MOVE 0 TO R-LTL
            MOVE 0 TO R-VL
@@ -3411,6 +3618,7 @@
                    MOVE "rt_dsz(" TO W-LIT
                    PERFORM O-W
                    PERFORM O-RALS
+                   PERFORM O-MVFLAG
                    MOVE ",~" TO W-LIT
                    PERFORM O-W
                    MOVE R-SCL TO W-NUM
@@ -3428,6 +3636,7 @@
                    MOVE "rt_sz(" TO W-LIT
                    PERFORM O-W
                    PERFORM O-RALS
+                   PERFORM O-MVFLAG
                    MOVE ",~" TO W-LIT
                    PERFORM O-W
                    PERFORM O-S1VAL
@@ -3498,6 +3707,31 @@
                    MOVE ",~" TO W-LIT
                    PERFORM O-W
                    MOVE S1-FIG TO W-LIT
+                   PERFORM O-W
+                   MOVE ");" TO W-LIT
+                   PERFORM O-W
+               WHEN S1-KND = "D" AND S1-CLS = "N" AND S1-RM = "N"
+                    AND S1-USE NOT = "D" AND R-CLS = "G"
+                   MOVE "rt_mva(" TO W-LIT
+                   PERFORM O-W
+                   PERFORM GEN-MOVE-ARGS
+               WHEN S1-KND = "D" AND S1-CLS = "N" AND S1-RM = "N"
+                    AND S1-USE NOT = "D"
+                   MOVE "rt_mvnx(" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-RADR
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-RLEN
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-S1ADR
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-S1LEN
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   MOVE S1-SGN TO W-LIT
                    PERFORM O-W
                    MOVE ");" TO W-LIT
                    PERFORM O-W
@@ -4933,6 +5167,22 @@
                    MOVE "cannot DISPLAY that" TO ER-MSG
                    PERFORM FATAL
                WHEN R-KND = "D" AND R-CLS = "N" AND R-RM = "N"
+                    AND R-USE NOT = "D"
+                   MOVE "rt_dispd(" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-RALS
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+      * GnuCOBOL prints COMP-5 and the like without a decimal point
+                   IF R-USE = "N" OR R-USE = "U"
+                       MOVE 0 TO W-NUM
+                   ELSE
+                       MOVE R-SCL TO W-NUM
+                   END-IF
+                   PERFORM O-N
+                   MOVE ");" TO W-LIT
+                   PERFORM O-W
+               WHEN R-KND = "D" AND R-CLS = "N" AND R-RM = "N"
                     AND R-SCL NOT = 0
                    MOVE "rt_dispd(" TO W-LIT
                    PERFORM O-W
@@ -5053,6 +5303,7 @@
            MOVE "G" TO R-PCL
            MOVE "N" TO R-RM
            MOVE "0" TO R-SGN
+           MOVE "D" TO R-USE
            MOVE 0 TO R-ITM
            MOVE 0 TO R-LTL
            MOVE 0 TO R-VL
