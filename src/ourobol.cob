@@ -1192,10 +1192,11 @@
       * W-ISCL := "Y" when CT is a data description clause keyword
        CHK-CLAUSE.
            MOVE "N" TO W-ISCL
-           IF CT-TXT = "PIC" OR CT-TXT = "PICTURE"
+           IF CT-TYP = "W" AND
+              (CT-TXT = "PIC" OR CT-TXT = "PICTURE"
               OR CT-TXT = "VALUE" OR CT-TXT = "VALUES"
               OR CT-TXT = "OCCURS" OR CT-TXT = "REDEFINES"
-              OR CT-TXT = "USAGE" OR CT-TXT = "DISPLAY"
+              OR CT-TXT = "USAGE" OR CT-TXT = "DISPLAY")
                MOVE "Y" TO W-ISCL
            END-IF.
       *
@@ -1322,7 +1323,8 @@
                        IF CT-TYP = "." OR CT-TYP = "E" OR W-ISCL = "Y"
                            MOVE "Y" TO W-STOP
                        ELSE
-                           IF CT-TXT = "THRU" OR CT-TXT = "THROUGH"
+                           IF CT-TYP = "W" AND
+                              (CT-TXT = "THRU" OR CT-TXT = "THROUGH")
                                MOVE "VALUE THRU is not supported"
                                    TO ER-MSG
                                PERFORM FATAL
