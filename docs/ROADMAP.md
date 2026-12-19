@@ -76,14 +76,14 @@ compile; after decimals too, 38.6%; after packed storage too, all 500.
 
 **Bug found:** a string literal whose text is a clause word,
 `VALUE "VALUE"`, is refused, because the clause check compares the token's
-text without looking at its type. 1% of seeds hit it.
+text without looking at its type. 1% of seeds hit it. Fixed in #3.
 
 **What this changed:** string statements moved up from fifth to third,
 fuzzing moved up from last to fifth, and edited pictures moved down,
 because crustsmith never writes them. Real programs use them heavily, so
 they stay on the list.
 
-## 2. Decimals
+## 2. Decimals (done, but for `P`)
 
 - `PIC 9V99`, `S9(n)V9(m)`, `P`, decimal literals, `ROUNDED`.
 - Numbers become scaled integers. Intermediates keep the fraction of a
@@ -97,6 +97,12 @@ moved to `tests/` and pass, new tests cover `ROUNDED`, negative scaled
 values, chains of division and decimal `MOVE` in both directions, and no
 program in `make demand` stops on a decimal.
 
+**Done** in #4: tests 13 to 15 and two refusal tests; no program in
+`make demand` stops on a decimal (378 did). Intermediates are 38-digit
+scaled integers, so `1 / 3 * 3` is 0.99 here as in GnuCOBOL. `P` in a
+`PICTURE` is still refused by name: GnuCOBOL 3.1.2 prints `P` items in
+ways that need their own tests, and crustsmith never writes one.
+
 ## 3. String statements
 
 `STRING` (with `POINTER` and `ON OVERFLOW`), `UNSTRING` (`DELIMITED BY
@@ -107,7 +113,7 @@ program in `make demand` stops on a decimal.
 that must leave the rest of its receiver alone (a bug crustsmith found in
 cobol2rust), and no program in `make demand` stops on one.
 
-## 4. Packed and binary storage
+## 4. Packed and binary storage (done, but for the last condition)
 
 - `PACKED-DECIMAL`/`COMP-3` first, since crustsmith can't leave it out,
   then `BINARY`/`COMP`, `COMP-5`, `BINARY-CHAR`/`SHORT`/`LONG`/`DOUBLE`,
@@ -119,6 +125,16 @@ cobol2rust), and no program in `make demand` stops on one.
 **Done when** a test that `REDEFINES` each usage as `PIC X(n)` and prints
 its bytes in hex matches GnuCOBOL, arithmetic on every usage passes, and
 `make demand` compiles all 500 programs.
+
+**Done** in #5, built before milestone 3: test 17 prints every usage's
+bytes in hex through `REDEFINES`, test 16 covers arithmetic, truncation
+and wraparound, and both match GnuCOBOL 3.1.2. Integer intermediates
+became 128-bit, because products of `BINARY-DOUBLE` values overflowed 64.
+`make demand` does not compile the 500 yet: every one of them now stops
+on a string statement and nothing earlier (`make demand` at `afe2945`),
+so milestone 3 is the last one in their way. Still refused by name:
+`COMP-1`, `COMP-2` and the other float and pointer usages, and a `USAGE`
+on a group item.
 
 ## 5. Fuzzing ourobol against GnuCOBOL
 
