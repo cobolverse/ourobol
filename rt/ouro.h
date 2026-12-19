@@ -6,8 +6,8 @@
  * overpunched on the last byte the GnuCOBOL way: 0x70 + digit when negative
  * ('p'..'y').
  *
- * Integer arithmetic is in 64-bit integers and checks every step for
- * overflow, so an intermediate result past 18 digits stops the run instead of
+ * Integer arithmetic is in 128-bit integers and checks every step for
+ * overflow, so an intermediate result past 38 digits stops the run instead of
  * wrapping. Arithmetic with decimal places runs on 38-digit scaled integers
  * (see "decimal arithmetic" below).
  */
@@ -18,7 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef long long rtn;
+/* integers, and the intermediate results of integer arithmetic: 128 bits,
+   so that BINARY-DOUBLE and 18-digit items can be multiplied */
+typedef __int128 rtn;
+typedef unsigned __int128 rtu;
 
 #define RT_MAXSTK 4096
 struct rt_frame { void *ret; int end; };
@@ -46,10 +49,105 @@ static void rt_push(void *ret, int end)
     rt_sp++;
 }
 
-/* ---- numeric DISPLAY items ---- */
+/* ---- numeric items ----
+   The third argument of rt_gz, rt_sz and the functions like them is the
+   item's format. A DISPLAY item's is its sign flag, 0 or 1. Any other
+   item's is RT_P (PACKED-DECIMAL), RT_B (BINARY, COMP, COMP-4: big-endian
+   and cut to its digits) or RT_N (COMP-5, BINARY-CHAR and the like:
+   native byte order, cut only by its size) of its digits and sign flag.
+   RT_MV marks a MOVE, which stores the absolute value in an unsigned
+   RT_N item where arithmetic wraps around. */
+#define RT_P(d, s) (2 | (s) | ((d) << 4))
+#define RT_B(d, s) (4 | (s) | ((d) << 4))
+#define RT_N(d, s) (6 | (s) | ((d) << 4))
+#define RT_MV 8
+#define RT_USE(f) (((f) >> 1) & 3)
+#define RT_DIG(f) ((f) >> 4)
+
+static unsigned long long rt_p10u(int d)
+{
+    unsigned long long m = 1;
+    while (d-- > 0)
+        m *= 10;
+    return m;
+}
+
+/* the raw bits of an n-byte binary item, big-endian or native */
+static unsigned long long rt_gbits(const unsigned char *p, int n, int big)
+{
+    unsigned long long u = 0;
+    int i;
+    for (i = 0; i < n; i++)
+        u = u << 8 | p[big ? i : n - 1 - i];
+    return u;
+}
+
+static rtn rt_gzx(const unsigned char *p, int n, int f)
+{
+    if (RT_USE(f) == 1) {
+        rtn v = 0;
+        int i, sign = 0;
+        for (i = 0; i < n; i++) {
+            v = v * 10 + (p[i] >> 4);
+            if (i < n - 1)
+                v = v * 10 + (p[i] & 15);
+            else
+                sign = p[i] & 15;
+        }
+        return sign == 0xD || sign == 0xB ? -v : v;
+    } else {
+        unsigned long long u = rt_gbits(p, n, RT_USE(f) == 2);
+        if (!(f & 1))
+            return (rtn)u;
+        if (n < 8 && (u >> (8 * n - 1)) & 1)
+            u |= ~0ULL << (8 * n);
+        return (rtn)(long long)u;
+    }
+}
+
+static void rt_szx(unsigned char *p, int n, int f, rtn v)
+{
+    int neg = v < 0, i;
+    rtu w = neg ? (rtu)0 - (rtu)v : (rtu)v;
+    unsigned long long u;
+    switch (RT_USE(f)) {
+    case 1:
+        u = (unsigned long long)(w % rt_p10u(RT_DIG(f)));
+        p[n - 1] = (unsigned char)((u % 10) << 4
+                   | (!(f & 1) ? 0xF : neg && u ? 0xD : 0xC));
+        u /= 10;
+        for (i = n - 2; i >= 0; i--) {
+            p[i] = (unsigned char)(u % 10);
+            u /= 10;
+            p[i] |= (unsigned char)(u % 10 << 4);
+            u /= 10;
+        }
+        return;
+    case 2:
+        u = (unsigned long long)(w % rt_p10u(RT_DIG(f)));
+        if (neg && (f & 1))
+            u = 0ULL - u;
+        for (i = n - 1; i >= 0; i--) {
+            p[i] = (unsigned char)u;
+            u >>= 8;
+        }
+        return;
+    default:
+        if (!neg || ((f & RT_MV) && !(f & 1)))
+            u = (unsigned long long)w;
+        else
+            u = (unsigned long long)v;
+        for (i = 0; i < n; i++) {
+            p[i] = (unsigned char)u;
+            u >>= 8;
+        }
+    }
+}
 
 static rtn rt_gz(const unsigned char *p, int n, int sgn)
 {
+    if (sgn > 1)
+        return rt_gzx(p, n, sgn);
     rtn v = 0;
     int i, neg = 0;
     for (i = 0; i < n - 1; i++)
@@ -65,11 +163,15 @@ static rtn rt_gz(const unsigned char *p, int n, int sgn)
 
 static void rt_sz(unsigned char *p, int n, int sgn, rtn v)
 {
-    unsigned long long u;
+    rtu u;
     int i, neg = v < 0;
-    u = neg ? 0ULL - (unsigned long long)v : (unsigned long long)v;
+    if (sgn > 1) {
+        rt_szx(p, n, sgn, v);
+        return;
+    }
+    u = neg ? (rtu)0 - (rtu)v : (rtu)v;
     for (i = n - 1; i >= 0; i--) {
-        p[i] = (unsigned char)('0' + u % 10);
+        p[i] = (unsigned char)('0' + (int)(u % 10));
         u /= 10;
     }
     if (sgn && neg && n > 0)
@@ -80,7 +182,7 @@ static rtn rt_add(rtn a, rtn b)
 {
     rtn r;
     if (__builtin_add_overflow(a, b, &r))
-        rt_fatal("intermediate result exceeds 64 bits");
+        rt_fatal("intermediate result exceeds 128 bits");
     return r;
 }
 
@@ -88,7 +190,7 @@ static rtn rt_sub(rtn a, rtn b)
 {
     rtn r;
     if (__builtin_sub_overflow(a, b, &r))
-        rt_fatal("intermediate result exceeds 64 bits");
+        rt_fatal("intermediate result exceeds 128 bits");
     return r;
 }
 
@@ -96,7 +198,7 @@ static rtn rt_mul(rtn a, rtn b)
 {
     rtn r;
     if (__builtin_mul_overflow(a, b, &r))
-        rt_fatal("intermediate result exceeds 64 bits");
+        rt_fatal("intermediate result exceeds 128 bits");
     return r;
 }
 
@@ -104,8 +206,8 @@ static rtn rt_div(rtn a, rtn b)
 {
     if (b == 0)
         rt_fatal("division by zero");
-    if (a == -0x7fffffffffffffffLL - 1 && b == -1)
-        rt_fatal("intermediate result exceeds 64 bits");
+    if (b == -1)
+        return rt_sub(0, a);
     return a / b;               /* truncates toward zero, as COBOL stores */
 }
 
@@ -315,10 +417,7 @@ static int rt_dcmp(rtd a, rtd b)
 /* the integer part, for RETURN-CODE and the like */
 static rtn rt_dint(rtd a)
 {
-    rtw v = a.s > RT_DMAX ? 0 : a.v / rt_p10(a.s);
-    if (v > 0x7fffffffffffffffLL || v < -0x7fffffffffffffffLL)
-        rt_fatal("intermediate result exceeds 64 bits");
-    return (rtn)v;
+    return a.s > RT_DMAX ? 0 : a.v / rt_p10(a.s);
 }
 
 /* store x into a numeric DISPLAY item of n digits, s of them decimal
@@ -341,6 +440,12 @@ static void rt_dsz(unsigned char *p, int n, int sgn, int s, int rnd, rtd x)
         } else
             v = k > RT_DMAX ? 0 : v / rt_p10(k);
         d = 0;
+    }
+    if (sgn > 1 && RT_USE(sgn) == 3) {
+        while (d-- > 0)
+            v *= 10;
+        rt_sz(p, n, sgn, (rtn)(unsigned long long)v);
+        return;
     }
     v %= m;
     while (d-- > 0)
@@ -404,12 +509,33 @@ static void rt_mvna(unsigned char *d, int dl, const unsigned char *s, int sl)
     rt_mva(d, dl, t, sl);
 }
 
+/* packed or binary -> alphanumeric: its digits, without a sign */
+static void rt_mvnx(unsigned char *d, int dl, const unsigned char *s, int sl,
+                    int f)
+{
+    unsigned char t[20];
+    rtn v = rt_gzx(s, sl, f);
+    unsigned long long u = (unsigned long long)(v < 0 ? -v : v);
+    int i, k = RT_DIG(f);
+    for (i = k - 1; i >= 0; i--) {
+        t[i] = (unsigned char)('0' + u % 10);
+        u /= 10;
+    }
+    rt_mva(d, dl, t, k);
+}
+
+static void rt_mvanv(unsigned char *d, int dl, int sgn, int s,
+                     const unsigned char *src, int sl);
+
 /* alphanumeric -> numeric DISPLAY: an unsigned integer, right aligned */
 static void rt_mvan(unsigned char *d, int dl, int sgn, const unsigned char *s,
                     int sl)
 {
     int i;
-    (void)sgn;
+    if (sgn > 1) {
+        rt_mvanv(d, dl, sgn, 0, s, sl);
+        return;
+    }
     for (i = 0; i < dl; i++) {
         int k = sl - dl + i;
         d[i] = k >= 0 ? s[k] : '0';
@@ -426,6 +552,14 @@ static void rt_mvanv(unsigned char *d, int dl, int sgn, int s,
     const unsigned char *p = src, *e = src + sl;
     unsigned char *q = d, *qe = d + dl;
     int neg = 0, count = 0, size = dl - s, dots = 0;
+    if (sgn > 1) {
+        /* packed or binary: read it as a signed DISPLAY item first */
+        unsigned char t[20];
+        int k = RT_DIG(sgn);
+        rt_mvanv(t, k, 1, s, src, sl);
+        rt_sz(d, dl, sgn | RT_MV, rt_gz(t, k, 1));
+        return;
+    }
     memset(d, '0', (size_t)dl);
     while (p < e && *p == ' ')
         p++;
@@ -513,6 +647,19 @@ static int rt_cmpn(rtn a, rtn b)
 static int rt_isnum(const unsigned char *p, int n, int sgn)
 {
     int i;
+    if (sgn > 1) {
+        if (RT_USE(sgn) != 1)
+            return 1;
+        for (i = 0; i < n; i++) {
+            int hi = p[i] >> 4, lo = p[i] & 15;
+            if (hi > 9)
+                return 0;
+            if (i < n - 1 ? lo > 9
+                          : (sgn & 1) ? lo < 0xC || lo == 0xE : lo != 0xF)
+                return 0;
+        }
+        return 1;
+    }
     for (i = 0; i < n; i++) {
         unsigned char c = p[i];
         if (c >= '0' && c <= '9')
@@ -555,6 +702,30 @@ static void rt_dispsn(const unsigned char *p, int n)
 static void rt_dispd(const unsigned char *p, int n, int sgn, int s)
 {
     int i;
+    if (sgn > 1) {
+        /* packed or binary: as many digits as its PICTURE, or for COMP-5
+           and the like as many as its size can hold */
+        char t[24];
+        rtn v = rt_gzx(p, n, sgn);
+        int neg = (sgn & 1) && v < 0;
+        unsigned long long u = !(sgn & 1) && RT_USE(sgn) == 3
+            ? rt_gbits(p, n, 0)
+            : (unsigned long long)(neg ? -v : v);
+        int k = RT_USE(sgn) != 3 ? RT_DIG(sgn)
+                : n == 1 ? 3 : n == 2 ? 5 : n == 4 ? 10 : 20;
+        if (sgn & 1)
+            putchar(neg ? '-' : '+');
+        for (i = k - 1; i >= 0; i--) {
+            t[i] = (char)('0' + u % 10);
+            u /= 10;
+        }
+        for (i = 0; i < k; i++) {
+            if (i == k - s)
+                putchar('.');
+            putchar(t[i]);
+        }
+        return;
+    }
     if (sgn)
         putchar(n > 0 && (p[n - 1] & 0xF0) == 0x70 ? '-' : '+');
     for (i = 0; i < n; i++) {

@@ -37,17 +37,23 @@ that builds text owns one, so `PARSE-OPND` (builder 1) can call
 - **Storage** is `static unsigned char ws[N]`, laid out exactly as the DATA
   DIVISION says, so group moves, `REDEFINES` and reference modification are
   plain byte operations.
-- **Numbers** are `USAGE DISPLAY`: ASCII digits, sign overpunched on the
-  last byte as GnuCOBOL does (`0x70 + digit` when negative). `rt_gz` reads
-  one into a 64-bit integer and `rt_sz` stores one, truncating high-order
-  digits as COBOL does.
+- **Numbers** are stored as GnuCOBOL stores them. `USAGE DISPLAY` is
+  ASCII digits, sign overpunched on the last byte (`0x70 + digit` when
+  negative). `PACKED-DECIMAL` is two digits a byte with the sign in the
+  last nibble (`C`, `D`, or `F` when unsigned). `BINARY` is big-endian
+  and cut to its digits; `COMP-5` and `BINARY-CHAR` and the like are in
+  the machine's byte order and only wrap around at their size. `rt_gz`
+  reads any of them into a 128-bit integer and `rt_sz` stores one,
+  truncating as COBOL does. Their third argument says which: a DISPLAY
+  item's sign flag, `0` or `1`, so DISPLAY items compile as they always
+  did, or `RT_P`, `RT_B` or `RT_N` of the digits and sign flag.
 - **Arithmetic** is `rt_add`, `rt_sub`, `rt_mul`, `rt_div`, `rt_pow`, which
-  stop the program on 64-bit overflow. A quotient stored directly in an
+  stop the program on 128-bit overflow. A quotient stored directly in an
   integer item truncates, which is what COBOL does too.
 - **Decimals** keep their digits in storage like any number, and the
   compiler knows each item's scale (the digits after `V`). An expression
   whose operands are all integers and that uses no quotient in further
-  arithmetic is still plain 64-bit C, so integer programs (ourobol
+  arithmetic is still plain integer C, so integer programs (ourobol
   among them) compile exactly as before. Anything else runs on `rtd`, a
   128-bit integer with a scale: `rt_dk` makes one from a scaled value,
   `rt_dadd`, `rt_dsub`, `rt_dmul`, `rt_ddiv`, `rt_dpow` combine them, and

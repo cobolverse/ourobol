@@ -70,8 +70,12 @@ is a loud error that names the feature, never silently wrong code.
 - Decimals: `V` in a `PICTURE`, decimal literals, `ROUNDED`, and
   quotients inside expressions, with GnuCOBOL's results for truncation,
   rounding and `REMAINDER`.
+- `PACKED-DECIMAL`/`COMP-3`, `BINARY`/`COMP`/`COMP-4`, `COMP-5` and
+  `BINARY-CHAR`/`SHORT`/`LONG`/`DOUBLE` (`SIGNED`, `UNSIGNED`), with
+  GnuCOBOL's bytes, so `REDEFINES` and group moves see what they would
+  there.
 
-Integer arithmetic is exact 64-bit arithmetic, and an intermediate result
+Integer arithmetic is exact 128-bit arithmetic, and an intermediate result
 that would overflow stops the program. Once a statement involves a
 decimal place, a `ROUNDED` item or a quotient that feeds more arithmetic,
 it runs on 38-digit scaled integers instead. The list of what is missing

@@ -1,0 +1,7 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. FLOAT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A                        USAGE COMP-1.
+       PROCEDURE DIVISION.
+           STOP RUN.
