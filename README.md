@@ -67,10 +67,15 @@ is a loud error that names the feature, never silently wrong code.
 - `LINE SEQUENTIAL` files: `OPEN INPUT`/`OUTPUT`/`EXTEND`, `READ [INTO]
   AT END / NOT AT END`, `WRITE [FROM]`, `CLOSE`, `FILE STATUS`; `DISPLAY`.
 
-Arithmetic is exact 64-bit integer arithmetic. An intermediate result
-that would overflow stops the program, and so does a quotient that feeds
-more arithmetic (COBOL keeps its fraction, and ourobol has no decimals
-yet). The list of what is missing is [docs/ROADMAP.md](docs/ROADMAP.md).
+- Decimals: `V` in a `PICTURE`, decimal literals, `ROUNDED`, and
+  quotients inside expressions, with GnuCOBOL's results for truncation,
+  rounding and `REMAINDER`.
+
+Integer arithmetic is exact 64-bit arithmetic, and an intermediate result
+that would overflow stops the program. Once a statement involves a
+decimal place, a `ROUNDED` item or a quotient that feeds more arithmetic,
+it runs on 38-digit scaled integers instead. The list of what is missing
+is [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Bootstrapping
 
