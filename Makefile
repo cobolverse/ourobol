@@ -4,6 +4,7 @@
 #   make test       run tests/ through the self-built compiler
 #   make expected   regenerate tests/*.out with GnuCOBOL (checks gcobol too)
 #   make ddc        bootstrap with every compiler in BOOTS; all must agree
+#   make demand     what stops N crustsmith programs (docs/ROADMAP.md)
 #
 # BOOT picks the stage-0 compiler: gcobol (default), cobc.
 
@@ -61,7 +62,22 @@ ddc: $(B)/ouro
 	    echo "$$b: same C as the self-built compiler"; \
 	done
 
+# The refusal tally and census over crustsmith seeds 1..N. NARROW is
+# crustsmith with every switch off that it has; DEMAND_FLAGS= for its
+# full mix.
+CRUSTSMITH   ?= crustsmith
+N            ?= 500
+NARROW       := --no-files --no-sort --no-binary --no-conditions \
+                --no-calls --no-class-names
+DEMAND_FLAGS ?= $(NARROW)
+demand: $(B)/ouro
+	rm -rf $(B)/demand && mkdir -p $(B)/demand
+	$(CRUSTSMITH) --seed 1 --programs $(N) --outdir $(B)/demand \
+	    $(DEMAND_FLAGS) > /dev/null
+	tools/demand.sh $(B)/demand
+	python3 tools/census.py $(B)/demand strings decimals 'packed|binary|thru88'
+
 clean:
 	rm -rf $(B)
 
-.PHONY: all test expected ddc clean
+.PHONY: all test expected ddc demand clean

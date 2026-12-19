@@ -38,6 +38,7 @@ make                      # bootstrap with gcobol 16, check the fixpoint
 make BOOT=cobc            # bootstrap with GnuCOBOL instead
 make test                 # tests/ through the self-built compiler
 make ddc                  # every bootstrap compiler must give the same C
+make demand CRUSTSMITH=path/to/crustsmith   # what stops crustsmith's programs
 bin/ourobol prog.cob -o prog   # compile your own program
 ```
 
