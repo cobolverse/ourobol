@@ -2,7 +2,7 @@
 
 ourobol compiles itself and the programs in `tests/`. It does not yet
 compile most programs other people write, or any of the ones
-[crustsmith](https://github.com/iladin/crustsmith) generates to test COBOL
+[crustsmith](https://github.com/cobolverse/crustsmith) generates to test COBOL
 compilers. The milestones below close that gap in the order the refusal
 tally (milestone 1) says pays off soonest. Anything not done yet is
 refused with a message that names it.
@@ -18,8 +18,8 @@ refused with a message that names it.
 - **Supporting a feature is not using it.** `src/ourobol.cob` keeps to the
   subset it uses today until every compiler in the bootstrap table can
   build the new form. Otherwise
-  [cobol2rust#10](https://github.com/iladin/cobol2rust/issues/10) and
-  [ferrobol#6](https://github.com/iladin/ferrobol/issues/6) never finish.
+  [cobol2rust#10](https://github.com/cobolverse/cobol2rust/issues/10) and
+  [ferrobol#6](https://github.com/cobolverse/ferrobol/issues/6) never finish.
 - What is still missing keeps failing loudly. A milestone that adds half
   of a feature refuses the other half by name.
 - `make demand` runs again after every milestone, and its numbers here are
@@ -222,8 +222,8 @@ as a whole.
 ## Alongside: more bootstrap compilers
 
 The work is in the other repositories:
-[cobol2rust#10](https://github.com/iladin/cobol2rust/issues/10) and
-[ferrobol#6](https://github.com/iladin/ferrobol/issues/6). The part in
+[cobol2rust#10](https://github.com/cobolverse/cobol2rust/issues/10) and
+[ferrobol#6](https://github.com/cobolverse/ferrobol/issues/6). The part in
 this repository is small: `stage0-cobol2rust` and `stage0-ferrobol` rules
 in the `Makefile`, so `make ddc BOOTS="gcobol cobc cobol2rust"` works the
 day cobol2rust can build ourobol.
