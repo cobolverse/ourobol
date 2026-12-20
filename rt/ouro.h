@@ -1058,16 +1058,62 @@ static void rt_nl(void)
 struct rt_file {
     const char *name;
     FILE *f;
+    char dyn[256];   /* ASSIGN TO a data item: its text at OPEN */
 };
+
+/* ASSIGN TO data-item: the file name is the item's text, without its
+   trailing spaces, when the file is opened. */
+static void rt_fname(struct rt_file *f, const unsigned char *p, int n)
+{
+    while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == 0))
+        n--;
+    if (n > (int)sizeof f->dyn - 1)
+        n = (int)sizeof f->dyn - 1;
+    memcpy(f->dyn, p, (size_t)n);
+    f->dyn[n] = 0;
+    f->name = f->dyn;
+}
+
+/* GnuCOBOL's file name mapping. A name without a slash or a period
+   (ASSIGN TO PRTLINE, the usual DD name) is looked up in the
+   environment as DD_name, dd_name and name; then a name still without
+   a slash goes in the directory COB_FILE_PATH, when that is set. */
+static const char *rt_mapname(const char *src, char *buf, size_t n)
+{
+    const char *p, *path;
+    if (strchr(src, '/'))
+        return src;
+    if (!strchr(src, '.')) {
+        snprintf(buf, n, "DD_%s", src);
+        if ((p = getenv(buf)) && *p)
+            src = p;
+        else {
+            snprintf(buf, n, "dd_%s", src);
+            if ((p = getenv(buf)) && *p)
+                src = p;
+            else if ((p = getenv(src)) && *p)
+                src = p;
+        }
+    }
+    path = getenv("COB_FILE_PATH");
+    if (path && *path && !strchr(src, '/')) {
+        snprintf(buf, n, "%s/%s", path, src);
+        return buf;
+    }
+    return src;
+}
 
 static void rt_open(struct rt_file *f, const char *mode)
 {
+    char buf[1024];
+    const char *name;
     if (f->f)
         rt_fatal("OPEN of a file that is already open");
-    f->f = fopen(f->name, mode);
+    name = rt_mapname(f->name, buf, sizeof buf);
+    f->f = fopen(name, mode);
     if (!f->f) {
         fflush(stdout);
-        fprintf(stderr, "ourobol runtime: cannot open %s\n", f->name);
+        fprintf(stderr, "ourobol runtime: cannot open %s\n", name);
         exit(70);
     }
     rt_st = 0;
