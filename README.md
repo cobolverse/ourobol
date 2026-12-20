@@ -76,7 +76,8 @@ is a loud error that names the feature, never silently wrong code.
   `TALLYING IN`, `ON OVERFLOW`) and `INSPECT` (`TALLYING`, `REPLACING`,
   `CONVERTING`, `BEFORE`/`AFTER INITIAL`).
 - `PACKED-DECIMAL`/`COMP-3`, `BINARY`/`COMP`/`COMP-4`, `COMP-5` and
-  `BINARY-CHAR`/`SHORT`/`LONG`/`DOUBLE` (`SIGNED`, `UNSIGNED`), with
+  `BINARY-CHAR`/`SHORT`/`LONG`/`DOUBLE` (and `BINARY-LONG-LONG`; `SIGNED`,
+  `UNSIGNED`), with
   GnuCOBOL's bytes, so `REDEFINES` and group moves see what they would
   there.
 
