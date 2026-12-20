@@ -1,7 +1,8 @@
 #!/bin/sh
 # tools/make-expected.sh [COBC] - regenerate tests/NAME.out and NAME.rc by
 # running each test under GnuCOBOL (the reference), then check that
-# gcobol agrees when it is installed. Run it in the Docker image of
+# gcobol agrees when it is installed (with the flags in tests/NAME.gcobol,
+# if there is one). Run it in the Docker image of
 # tools/Dockerfile: `make expected`.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COBC=${1:-cobc}
@@ -19,7 +20,10 @@ for src in "$ROOT"/tests/*.cob; do
     fi
     if command -v "$GCOBOL" > /dev/null; then
         mkdir -p "$dir/g"
-        $GCOBOL -o "$dir/g/prog" "$src"
+        # tests/NAME.gcobol: extra gcobol flags (-dialect gnu for level 78)
+        gflags=
+        [ -f "${src%.cob}.gcobol" ] && gflags=$(cat "${src%.cob}.gcobol")
+        $GCOBOL $gflags -o "$dir/g/prog" "$src"
         (cd "$dir/g" && timeout 10 ./prog > out; echo $? > rc)
         if ! cmp -s "$dir/g/out" "$ROOT/tests/$name.out" ||
            ! cmp -s "$dir/g/rc" "$dir/rc"; then

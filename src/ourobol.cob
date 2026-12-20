@@ -125,6 +125,17 @@
        01 LS-TABLE.
            05 LS-IX OCCURS 60      PIC 9(5).
        01 LAST-REAL                PIC 9(5) VALUE 0.
+      * level 78 constants: the name, and the token of its value
+       01 K-N                      PIC 9(4) VALUE 0.
+       01 K-TABLE.
+           05 K-ENT OCCURS 2000.
+               10 K-NAME           PIC X(32).
+               10 K-NL             PIC 99.
+               10 K-VT             PIC 9(7).
+       01 K-I                      PIC 9(4).
+       01 K-FOUND                  PIC 9(4).
+       01 K-WNAME                  PIC X(32).
+       01 K-WL                     PIC 99.
        01 CUR-FILE                 PIC 9(3) VALUE 0.
        01 E-LVL                    PIC 99.
       * PICTURE parsing
@@ -1302,6 +1313,8 @@
                            PERFORM ADVANCE
                        END-PERFORM
                        PERFORM ADVANCE
+                   WHEN CT-TYP = "N" AND CT-TXT = "78"
+                       PERFORM PARSE-CONST
                    WHEN CT-TYP = "N"
                        PERFORM PARSE-ENTRY
                    WHEN OTHER
@@ -1320,6 +1333,71 @@
            END-IF
            PERFORM EXPECT-PERIOD
            MOVE P-TI TO P-PROC.
+      * 78 NAME VALUE literal. From here on, every word NAME in the
+      * source becomes the literal's token, so a constant goes wherever
+      * its literal could. PARSE-PIC looks it up in K-TABLE for X(NAME).
+       PARSE-CONST.
+           PERFORM ADVANCE
+           IF CT-TYP NOT = "W" OR CT-TXT = "VALUE"
+               MOVE "level 78 needs a name" TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           IF CT-LEN > 31
+               MOVE "data name longer than 31" TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           IF K-N >= 2000
+               MOVE "too many level 78 constants (limit 2000)"
+                   TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           ADD 1 TO K-N
+           MOVE CT-TXT TO K-NAME(K-N)
+           MOVE CT-LEN TO K-NL(K-N)
+           PERFORM ADVANCE
+           MOVE "VALUE" TO W-NAME
+           PERFORM EXPECT-WORD
+           IF CT-TXT = "IS" AND CT-TYP = "W"
+               PERFORM ADVANCE
+           END-IF
+           IF CT-TYP = "." OR CT-TYP = "E"
+               MOVE "level 78 needs a VALUE" TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           MOVE P-TI TO K-VT(K-N)
+           PERFORM ADVANCE
+           IF CT-TYP NOT = "."
+               MOVE "level 78 VALUE must be one literal" TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           MOVE K-NL(K-N) TO K-WL
+           MOVE K-VT(K-N) TO W-J
+           MOVE P-TI TO W-K
+           ADD 1 TO W-K
+           PERFORM UNTIL W-K > TK-N
+               IF TK-TYP(W-K) = "W" AND TK-LEN(W-K) = K-WL
+                   MOVE TK-POS(W-K) TO L-P
+                   IF TX-HEAP(L-P:K-WL) = K-NAME(K-N)(1:K-WL)
+                       MOVE TK-TYP(W-J) TO TK-TYP(W-K)
+                       MOVE TK-POS(W-J) TO TK-POS(W-K)
+                       MOVE TK-LEN(W-J) TO TK-LEN(W-K)
+                   END-IF
+               END-IF
+               ADD 1 TO W-K
+           END-PERFORM
+           ADD 1 TO P-TI
+           PERFORM LOAD-TOKS.
+      * K-FOUND := the constant named K-WNAME(1:K-WL), or 0
+       FIND-CONST.
+           MOVE 0 TO K-FOUND
+           PERFORM VARYING K-I FROM 1 BY 1
+                   UNTIL K-I > K-N OR K-FOUND > 0
+               IF K-NL(K-I) = K-WL
+                   IF K-NAME(K-I) = K-WNAME
+                       MOVE K-I TO K-FOUND
+                   END-IF
+               END-IF
+           END-PERFORM.
       * W-ISCL := "Y" when CT is a data description clause keyword
        CHK-CLAUSE.
            MOVE "N" TO W-ISCL
@@ -1725,6 +1803,9 @@
                        MOVE 0 TO PC-REP
                        ADD 1 TO PC-I
                        MOVE CT-TXT(PC-I:1) TO PC-CH
+                       IF PC-CH >= "A" AND PC-CH <= "Z"
+                           PERFORM PIC-CONST
+                       END-IF
                        PERFORM UNTIL PC-CH = ")"
                            IF PC-CH < "0" OR PC-CH > "9"
                               OR PC-I >= CT-LEN
@@ -1784,6 +1865,37 @@
                MOVE PC-S TO D-SGN(D-N)
                MOVE PC-SCL TO D-SCL(D-N)
            END-IF.
+      * X(NAME) in a PICTURE: PC-REP := the constant NAME, and PC-I,
+      * PC-CH move on to the )
+       PIC-CONST.
+           MOVE SPACES TO K-WNAME
+           MOVE 0 TO K-WL
+           PERFORM UNTIL PC-CH = ")"
+               IF PC-I >= CT-LEN OR K-WL >= 31
+                   MOVE "bad repeat count in PICTURE" TO ER-MSG
+                   PERFORM FATAL
+               END-IF
+               ADD 1 TO K-WL
+               MOVE PC-CH TO K-WNAME(K-WL:1)
+               ADD 1 TO PC-I
+               MOVE CT-TXT(PC-I:1) TO PC-CH
+           END-PERFORM
+           PERFORM FIND-CONST
+           IF K-FOUND = 0
+               MOVE "PICTURE repeat count names no level 78 constant"
+                   TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           MOVE K-VT(K-FOUND) TO L-IX
+           PERFORM LOAD-ONE
+           IF L-TYP NOT = "N"
+               MOVE "PICTURE repeat count needs a number" TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           MOVE L-TXT TO X-TXT
+           MOVE L-LEN TO X-LEN
+           PERFORM TXT-TO-NUM
+           MOVE W-NUM TO PC-REP.
       * W-SZ := the bytes item W-DK takes, all occurrences
        ITEM-SIZE.
            IF D-OCC(W-DK) > 0
