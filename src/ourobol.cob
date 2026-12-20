@@ -49,6 +49,8 @@
        01 LX-DIGS                  PIC 9(4).
        01 LX-BAD                   PIC X.
        01 LX-K                     PIC 99.
+       01 LX-HEX                   PIC X VALUE "N".
+       01 LX-ODD                   PIC X.
        01 LX-LOWER                 PIC X(26)
            VALUE "abcdefghijklmnopqrstuvwxyz".
        01 LX-UPPER                 PIC X(26)
@@ -374,6 +376,15 @@
        01 W-J                      PIC 9(7).
        01 W-K                      PIC 9(7).
        01 W-DIG                    PIC 9.
+       01 W-DIG2                   PIC 9.
+       01 W-H                      PIC 99.
+       01 W-HI                     PIC 99.
+       01 W-HN                     PIC 9(4).
+       01 HX-DIGITS                PIC X(16) VALUE "0123456789ABCDEF".
+       01 HX-OCT1                  PIC X(16) VALUE "0000111122223333".
+       01 HX-OCT2A                 PIC X(16) VALUE "0246024602460246".
+       01 HX-OCT2B                 PIC X(16) VALUE "0000000011111111".
+       01 HX-OCT3                  PIC X(16) VALUE "0123456701234567".
        01 W-SZ                     PIC 9(12).
        01 W-TSZ                    PIC 9(12).
        01 W-SVTI                   PIC 9(7).
@@ -667,7 +678,37 @@
                PERFORM LEX-FATAL
            END-IF
            MOVE "A" TO LX-TYP
+           IF LX-HEX = "Y"
+               PERFORM LX-HEXLIT
+           END-IF
            PERFORM ADD-TOKEN.
+      * X"..." keeps its hex digits, in upper case, as a token of type
+      * H; OPND-ALNLIT turns each pair into one byte of the C string
+       LX-HEXLIT.
+           MOVE "N" TO LX-HEX
+           MOVE "H" TO LX-TYP
+           MOVE "N" TO LX-ODD
+           PERFORM VARYING LX-P FROM 1 BY 1 UNTIL LX-P > LX-LL
+               IF LX-ODD = "N"
+                   MOVE "Y" TO LX-ODD
+               ELSE
+                   MOVE "N" TO LX-ODD
+               END-IF
+               MOVE LX-LIT(LX-P:1) TO LX-CH
+               PERFORM LX-UPCASE
+               IF NOT ((LX-CH >= "0" AND LX-CH <= "9")
+                       OR (LX-CH >= "A" AND LX-CH <= "F"))
+                   MOVE "not a hexadecimal digit in X literal"
+                       TO ER-MSG
+                   PERFORM LEX-FATAL
+               END-IF
+               MOVE LX-CH TO LX-LIT(LX-P:1)
+           END-PERFORM
+           IF LX-ODD = "Y"
+               MOVE "hexadecimal literal with an odd number of digits"
+                   TO ER-MSG
+               PERFORM LEX-FATAL
+           END-IF.
       *
        LX-LITCH.
            IF LX-LL >= 250
@@ -712,12 +753,14 @@
            END-PERFORM
            IF LX-LL = 1 AND LX-LIT = "X"
               AND (LX-CH = QUOTE OR LX-CH = "'")
-               MOVE "hexadecimal literals are not supported"
-                   TO ER-MSG
-               PERFORM LEX-FATAL
-           END-IF
-           PERFORM LX-CLASSIFY
-           PERFORM ADD-TOKEN.
+               MOVE SPACES TO LX-LIT
+               MOVE 0 TO LX-LL
+               MOVE "Y" TO LX-HEX
+               PERFORM LEX-STRING
+           ELSE
+               PERFORM LX-CLASSIFY
+               PERFORM ADD-TOKEN
+           END-IF.
       * word, number or operator?
        LX-CLASSIFY.
            MOVE "W" TO LX-TYP
@@ -813,7 +856,7 @@
            MOVE L-GRP TO NT-GRP.
       * skip the word in W-NAME, or die
        EXPECT-WORD.
-           IF CT-TXT NOT = W-NAME OR CT-TYP = "A"
+           IF CT-TXT NOT = W-NAME OR CT-TYP = "A" OR CT-TYP = "H"
                MOVE SPACES TO ER-MSG
                MOVE "expected " TO ER-MSG
                MOVE W-NAME TO ER-MSG(10:32)
@@ -933,6 +976,43 @@
                    MOVE X-TXT(W-I:1) TO W-C1
                END-IF
                PERFORM B-C1
+           END-PERFORM.
+      * append the hex digits X-TXT(1:X-LEN), two to a byte, as the
+      * inside of a C string literal: each byte an octal escape. With
+      * digits H and L, the octal digits are H / 4, H mod 4 * 2 + L / 8
+      * and L mod 8, read from the HX- tables.
+       B-HEX.
+           MOVE X-LEN TO W-Q
+           MOVE 0 TO W-HN
+           PERFORM VARYING W-I FROM 1 BY 2 UNTIL W-I > W-Q
+               MOVE X-TXT(W-I:1) TO W-C1
+               PERFORM HEX-DIGIT
+               MOVE W-H TO W-HI
+               MOVE W-I TO W-J
+               ADD 1 TO W-J
+               MOVE X-TXT(W-J:1) TO W-C1
+               PERFORM HEX-DIGIT
+               MOVE "\" TO W-C1
+               PERFORM B-C1
+               MOVE HX-OCT1(W-HI:1) TO W-C1
+               PERFORM B-C1
+               MOVE HX-OCT2A(W-HI:1) TO W-C1
+               MOVE W-C1 TO W-DIG
+               MOVE HX-OCT2B(W-H:1) TO W-C1
+               MOVE W-C1 TO W-DIG2
+               ADD W-DIG2 TO W-DIG
+               ADD 1 TO W-DIG
+               MOVE HX-OCT3(W-DIG:1) TO W-C1
+               PERFORM B-C1
+               MOVE HX-OCT3(W-H:1) TO W-C1
+               PERFORM B-C1
+               ADD 1 TO W-HN
+           END-PERFORM.
+      * W-H := 1 + the value of the hex digit W-C1
+       HEX-DIGIT.
+           MOVE 1 TO W-H
+           PERFORM UNTIL HX-DIGITS(W-H:1) = W-C1
+               ADD 1 TO W-H
            END-PERFORM.
       * X-TXT(1:X-LEN) := the builder's text
        B-TOX.
@@ -1886,7 +1966,7 @@
        IS-OPND-START.
            MOVE "N" TO W-YES
            EVALUATE TRUE
-               WHEN CT-TYP = "A" OR CT-TYP = "N"
+               WHEN CT-TYP = "A" OR CT-TYP = "N" OR CT-TYP = "H"
                    MOVE "Y" TO W-YES
                WHEN CT-TYP NOT = "W"
                    CONTINUE
@@ -1975,7 +2055,7 @@
            EVALUATE TRUE
                WHEN CT-TYP = "N"
                    PERFORM OPND-NUMLIT
-               WHEN CT-TYP = "A"
+               WHEN CT-TYP = "A" OR CT-TYP = "H"
                    PERFORM OPND-ALNLIT
                WHEN CT-TYP NOT = "W"
                    MOVE "expected an operand" TO ER-MSG
@@ -2000,7 +2080,7 @@
                    PERFORM OPND-FIG
                WHEN CT-TXT = "ALL"
                    PERFORM ADVANCE
-                   IF CT-TYP NOT = "A"
+                   IF CT-TYP NOT = "A" AND CT-TYP NOT = "H"
                        MOVE "ALL needs an alphanumeric literal"
                            TO ER-MSG
                        PERFORM FATAL
@@ -2119,13 +2199,18 @@
            PERFORM B-C1
            MOVE CT-TXT TO X-TXT
            MOVE CT-LEN TO X-LEN
-           PERFORM B-ESC
+           IF CT-TYP = "H"
+               PERFORM B-HEX
+               MOVE W-HN TO R-LTL
+           ELSE
+               PERFORM B-ESC
+           END-IF
            MOVE QUOTE TO W-C1
            PERFORM B-C1
            PERFORM B-TOX
            MOVE X-TXT TO R-ADR
            MOVE X-LEN TO R-AL
-           MOVE CT-LEN TO W-NUM
+           MOVE R-LTL TO W-NUM
            PERFORM NUM-TO-TXT
            MOVE N-TXT TO R-LNX
            MOVE N-L TO R-NL

@@ -1,0 +1,15 @@
+ABC|ab  |-----|
+Hello, world
+"\"'
+NUL is X'00'
+NUL is LOW-VALUE
+kind one
+kind two is X'02'
+bytes above 7F sort high
+X'FF' is HIGH-VALUE
+0124
+AB,CD,EF    
+AB  /CD  
+01
+two
+[	   ]

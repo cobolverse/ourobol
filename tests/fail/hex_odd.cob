@@ -1,0 +1,5 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. HEXODD.
+       PROCEDURE DIVISION.
+           DISPLAY X"414".
+           STOP RUN.
