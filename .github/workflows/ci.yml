@@ -4,7 +4,7 @@ on:
   pull_request:
 jobs:
   bootstrap:
-    uses: cobolverse/.github/.github/workflows/cobol-ci.yml@shared-ci
+    uses: cobolverse/.github/.github/workflows/cobol-ci.yml@main
     with:
       name: bootstrap
       container: ubuntu:26.04
