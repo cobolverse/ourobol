@@ -4,18 +4,20 @@ on:
   pull_request:
 jobs:
   bootstrap:
-    runs-on: ubuntu-latest
-    container: ubuntu:26.04
-    steps:
-      - name: Install gcobol 16, GnuCOBOL 3.2, cc
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            gcobol-16 gnucobol3 gcc make libc6-dev ca-certificates git
-      - uses: actions/checkout@v4
-      - name: Bootstrap with gcobol 16 and check the fixpoint
-        run: make
-      - name: Tests
-        run: make test
-      - name: GnuCOBOL bootstrap gives the same C
-        run: make ddc
+    uses: cobolverse/.github/.github/workflows/cobol-ci.yml@shared-ci
+    with:
+      name: bootstrap
+      container: ubuntu:26.04
+      gnucobol: true
+      gcobol: "16"
+      apt: gcc make libc6-dev
+      run: |
+        echo "::group::Bootstrap with gcobol 16 and check the fixpoint"
+        make
+        echo "::endgroup::"
+        echo "::group::Tests"
+        make test
+        echo "::endgroup::"
+        echo "::group::GnuCOBOL bootstrap gives the same C"
+        make ddc
+        echo "::endgroup::"
