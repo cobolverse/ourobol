@@ -1,0 +1,4 @@
+open 00
+read: report line 1       
+read: report line 2       
+dyn2.txt has: via the data item   

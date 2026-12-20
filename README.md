@@ -67,6 +67,9 @@ is a loud error that names the feature, never silently wrong code.
   TRUE`, `STOP RUN`, `GOBACK`, `RETURN-CODE`.
 - `LINE SEQUENTIAL` files: `OPEN INPUT`/`OUTPUT`/`EXTEND`, `READ [INTO]
   AT END / NOT AT END`, `WRITE [FROM]`, `CLOSE`, `FILE STATUS`; `DISPLAY`.
+  `ASSIGN TO` a literal, a data item (its text when the file is opened) or
+  any other word, a DD name like `PRTLINE`; the name is mapped as GnuCOBOL
+  does, through `DD_PRTLINE`, `dd_PRTLINE`, `PRTLINE` and `COB_FILE_PATH`.
 
 - Decimals: `V` in a `PICTURE`, decimal literals, `ROUNDED`, and
   quotients inside expressions, with GnuCOBOL's results for truncation,

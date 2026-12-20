@@ -148,6 +148,7 @@
                10 F-REC            PIC 9(5).
                10 F-RL             PIC 9(9).
                10 F-ORG            PIC X.
+               10 F-DYN            PIC 9(5).
       *---------------------------------------------------------------
       * Paragraphs and sections, in source order
       *---------------------------------------------------------------
@@ -1139,10 +1140,19 @@
            IF CT-TXT = "TO"
                PERFORM ADVANCE
            END-IF
-           IF CT-TYP NOT = "A"
-               MOVE "ASSIGN TO needs a literal file name" TO ER-MSG
+           IF CT-TYP = "W" AND (CT-TXT = "KEYBOARD"
+              OR CT-TXT = "DISPLAY" OR CT-TXT = "PRINTER"
+              OR CT-TXT = "EXTERNAL" OR CT-TXT = "DYNAMIC"
+              OR CT-TXT = "USING")
+               MOVE "this ASSIGN is not supported" TO ER-MSG
                PERFORM FATAL
            END-IF
+           IF CT-TYP NOT = "A" AND CT-TYP NOT = "W"
+               MOVE "ASSIGN TO needs a file name or a data name"
+                   TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           MOVE 0 TO F-DYN(F-N)
            MOVE P-TI TO F-ASG(F-N)
            PERFORM ADVANCE
            PERFORM UNTIL CT-TYP = "."
@@ -3442,6 +3452,9 @@
            PERFORM VARYING W-FK FROM 1 BY 1 UNTIL W-FK > F-N
                MOVE F-ASG(W-FK) TO L-IX
                PERFORM LOAD-ONE
+               IF L-TYP = "W"
+                   PERFORM ASSIGN-DATA
+               END-IF
                MOVE 0 TO OUT-L
                MOVE "~~~~{~""" TO W-LIT
                PERFORM O-W
@@ -3449,6 +3462,9 @@
                PERFORM B-CLR
                MOVE L-TXT TO X-TXT
                MOVE L-LEN TO X-LEN
+               IF F-DYN(W-FK) > 0
+                   MOVE 0 TO X-LEN
+               END-IF
                PERFORM B-ESC
                PERFORM B-TOX
                PERFORM O-X
@@ -3462,6 +3478,27 @@
            PERFORM O-LINE0
            MOVE "{" TO W-LIT
            PERFORM O-LINE0.
+      * ASSIGN TO a word, in L-GRP, for file W-FK: a data item names
+      * the file at each OPEN (F-DYN); any other word is the file name
+      * itself, which rt_open maps through DD_name and the like
+       ASSIGN-DATA.
+           MOVE L-GRP TO CT-GRP
+           PERFORM FIND-DATA-Q
+           IF W-FOUND > 0
+               MOVE W-FOUND TO W-K
+               PERFORM UNTIL W-K = 0
+                   IF D-OCC(W-K) > 0
+                       MOVE "ASSIGN TO an item in a table" TO ER-MSG
+                       PERFORM FATAL
+                   END-IF
+                   MOVE D-PAR(W-K) TO W-K
+               END-PERFORM
+               IF D-CLS(W-FOUND) = "C"
+                   MOVE "ASSIGN TO a condition name" TO ER-MSG
+                   PERFORM FATAL
+               END-IF
+               MOVE W-FOUND TO F-DYN(W-FK)
+           END-IF.
       * every elementary item gets SPACES or ZERO, or its VALUE
        GEN-INIT.
            PERFORM VARYING W-IK FROM 1 BY 1 UNTIL W-IK > D-N
@@ -5311,6 +5348,25 @@
                PERFORM FIND-FILE
                PERFORM UNTIL W-FOUND = 0
                    MOVE W-FOUND TO W-FK
+                   IF F-DYN(W-FK) > 0
+                       PERFORM O-START
+                       MOVE "rt_fname(&rt_f[" TO W-LIT
+                       PERFORM O-W
+                       MOVE W-FK TO W-NUM
+                       PERFORM O-N
+                       MOVE "],~ws~+~" TO W-LIT
+                       PERFORM O-W
+                       MOVE F-DYN(W-FK) TO W-DK
+                       MOVE D-OFF(W-DK) TO W-NUM
+                       PERFORM O-N
+                       MOVE ",~" TO W-LIT
+                       PERFORM O-W
+                       MOVE D-LEN(W-DK) TO W-NUM
+                       PERFORM O-N
+                       MOVE ");" TO W-LIT
+                       PERFORM O-W
+                       PERFORM O-NL
+                   END-IF
                    PERFORM O-START
                    MOVE "rt_open(&rt_f[" TO W-LIT
                    PERFORM O-W
