@@ -1,0 +1,8 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. K78EXPR.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       78 TWICE                    VALUE 2 * 3.
+       PROCEDURE DIVISION.
+           DISPLAY TWICE.
+           STOP RUN.

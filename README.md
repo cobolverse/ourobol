@@ -56,6 +56,8 @@ is a loud error that names the feature, never silently wrong code.
 - `MOVE` (alphanumeric, numeric, group, with COBOL's truncation and
   padding rules), `COMPUTE`, `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`
   (`GIVING`, `REMAINDER`), `+ - * / **` and unary minus.
+- Level 78 constants (`78 MAX VALUE 10.`), anywhere their literal could
+  be, `PIC X(MAX)` and `OCCURS MAX` too.
 - Subscripts (literal, name, name ± literal) and reference modification
   `X(start:len)` with expressions; both are range-checked at run time.
 - `IF`/`ELSE`, `EVALUATE` (`TRUE`, `FALSE` or a subject; stacked `WHEN`,
