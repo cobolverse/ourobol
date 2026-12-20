@@ -52,7 +52,8 @@ is a loud error that names the feature, never silently wrong code.
   groups, `OCCURS n` (nested, up to 7 dimensions), `REDEFINES`, level 77,
   level 88 with value lists, `VALUE` with literals and figurative
   constants (`SPACES`, `ZEROS`, `QUOTES`, `HIGH-VALUES`, `LOW-VALUES`,
-  `ALL "x"`), on groups too.
+  `ALL "x"`), on groups too. Hexadecimal literals `X"0D0A"` anywhere an
+  alphanumeric literal goes.
 - `MOVE` (alphanumeric, numeric, group, with COBOL's truncation and
   padding rules), `COMPUTE`, `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`
   (`GIVING`, `REMAINDER`), `+ - * / **` and unary minus.
@@ -95,9 +96,12 @@ is [docs/ROADMAP.md](docs/ROADMAP.md).
 | cobol2rust | not yet: [iladin/cobol2rust#10](https://github.com/iladin/cobol2rust/issues/10) | — |
 | ferrobol | not yet: [iladin/ferrobol#6](https://github.com/iladin/ferrobol/issues/6) | — |
 
-Known stage-0 bug: gcobol 16 stores 0 as the remainder of `DIVIDE -100 BY 7
+Known stage-0 bugs: gcobol 16 stores 0 as the remainder of `DIVIDE -100 BY 7
 GIVING Q REMAINDER R` (it should be -2). ourobol's source never divides a
 negative number, so the bootstrap is unaffected; `tests/02_arith` shows it.
+gcobol 16 also fills only the first byte of `PIC X(5) VALUE ALL X"2D"`
+(`"-    "`, where GnuCOBOL gives `"-----"`); `tests/22_hex_literals` shows
+it, and ourobol's source has no hex literals.
 
 ## How it works
 
