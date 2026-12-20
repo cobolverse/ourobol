@@ -1,0 +1,6 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CONTWORD.
+       PROCEDURE DIVISION.
+           DISPLAY "A" UPON CONS
+      -    OLE
+           STOP RUN.

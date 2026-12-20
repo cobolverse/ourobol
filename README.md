@@ -47,7 +47,8 @@ bin/ourobol prog.cob -o prog   # compile your own program
 What the compiler itself needs, plus the obvious neighbours. Anything else
 is a loud error that names the feature, never silently wrong code.
 
-- Fixed format (columns 8-72, `*` and `/` comment lines, `*>` comments).
+- Fixed format (columns 8-72, `*` and `/` comment lines, `*>` comments),
+  with literals continued on `-` lines.
 - `PIC X(n)`, `A`, `9(n)`, `S9(n)` up to 18 digits, `USAGE DISPLAY`;
   groups, `OCCURS n` (nested, up to 7 dimensions), `REDEFINES`, level 77,
   level 88 with value lists, `VALUE` with literals and figurative
@@ -103,7 +104,10 @@ GIVING Q REMAINDER R` (it should be -2). ourobol's source never divides a
 negative number, so the bootstrap is unaffected; `tests/02_arith` shows it.
 gcobol 16 also fills only the first byte of `PIC X(5) VALUE ALL X"2D"`
 (`"-    "`, where GnuCOBOL gives `"-----"`); `tests/22_hex_literals` shows
-it, and ourobol's source has no hex literals.
+it, and ourobol's source has no hex literals. And gcobol 16 ends a continued
+literal at the last character of a short line, where GnuCOBOL (and the
+standard) runs it to column 72 with spaces; `tests/24_continuation` shows
+it.
 
 ## How it works
 

@@ -51,6 +51,7 @@
        01 LX-K                     PIC 99.
        01 LX-HEX                   PIC X VALUE "N".
        01 LX-ODD                   PIC X.
+       01 LX-CONT                  PIC X VALUE "N".
        01 LX-LOWER                 PIC X(26)
            VALUE "abcdefghijklmnopqrstuvwxyz".
        01 LX-UPPER                 PIC X(26)
@@ -563,6 +564,11 @@
                END-READ
            END-PERFORM
            CLOSE SRC-FILE
+           IF LX-CONT = "Y"
+               MOVE "unterminated literal at the end of the source"
+                   TO ER-MSG
+               PERFORM LEX-FATAL
+           END-IF
            MOVE "E" TO LX-TYP
            MOVE SPACES TO LX-LIT
            MOVE 0 TO LX-LL
@@ -578,17 +584,41 @@
                CONTINUE
            ELSE
                IF LX-CH = "-"
-                   MOVE "continuation lines are not supported"
-                       TO ER-MSG
-                   PERFORM LEX-FATAL
+                   IF LX-CONT = "Y"
+                       PERFORM LEX-CONT-LIT
+                   ELSE
+                       MOVE "only literals go on in continuation lines"
+                           TO ER-MSG
+                       PERFORM LEX-FATAL
+                   END-IF
+               ELSE
+                   IF LX-CONT = "Y"
+                       MOVE "unterminated literal (not continued)"
+                           TO ER-MSG
+                       PERFORM LEX-FATAL
+                   END-IF
+                   IF LX-CH NOT = SPACE
+                       MOVE "unknown indicator in column 7" TO ER-MSG
+                       PERFORM LEX-FATAL
+                   END-IF
+                   MOVE 8 TO LX-COL
                END-IF
-               IF LX-CH NOT = SPACE
-                   MOVE "unknown indicator in column 7" TO ER-MSG
-                   PERFORM LEX-FATAL
-               END-IF
-               MOVE 8 TO LX-COL
                PERFORM LEX-STEP UNTIL LX-COL > 72
            END-IF.
+      * a continuation line (- in column 7) of a literal that ran to
+      * column 72: it goes on after the first quote in the line
+       LEX-CONT-LIT.
+           MOVE 8 TO LX-COL
+           PERFORM UNTIL LX-COL > 72 OR LX-LINE(LX-COL:1) NOT = SPACE
+               ADD 1 TO LX-COL
+           END-PERFORM
+           IF LX-COL > 72 OR LX-LINE(LX-COL:1) NOT = LX-QC
+               MOVE "continuation line must start with a quote"
+                   TO ER-MSG
+               PERFORM LEX-FATAL
+           END-IF
+           ADD 1 TO LX-COL
+           PERFORM LEX-STR-BODY.
       *
        LEX-FATAL.
            MOVE LX-LINENO TO CT-LIN
@@ -663,36 +693,43 @@
        LEX-STRING.
            MOVE LX-CH TO LX-QC
            ADD 1 TO LX-COL
+           PERFORM LEX-STR-BODY.
+      * the rest of a literal from LX-COL. One that runs past column 72
+      * sets LX-CONT, and LEX-CONT-LIT goes on with it on the next line.
+       LEX-STR-BODY.
            MOVE "N" TO LX-DONE
+           MOVE "N" TO LX-CONT
            PERFORM UNTIL LX-DONE = "Y"
                IF LX-COL > 72
-                   MOVE "unterminated literal (no continuation lines)"
-                       TO ER-MSG
-                   PERFORM LEX-FATAL
-               END-IF
-               PERFORM LX-GETC
-               IF LX-CH = LX-QC
-                   IF LX-NX = LX-QC AND LX-COL < 72
-                       PERFORM LX-LITCH
-                       ADD 2 TO LX-COL
-                   ELSE
-                       ADD 1 TO LX-COL
-                       MOVE "Y" TO LX-DONE
-                   END-IF
+                   MOVE "Y" TO LX-CONT
+                   MOVE "Y" TO LX-DONE
                ELSE
-                   PERFORM LX-LITCH
-                   ADD 1 TO LX-COL
+                   PERFORM LX-GETC
+                   IF LX-CH = LX-QC
+                       IF LX-NX = LX-QC AND LX-COL < 72
+                           PERFORM LX-LITCH
+                           ADD 2 TO LX-COL
+                       ELSE
+                           ADD 1 TO LX-COL
+                           MOVE "Y" TO LX-DONE
+                       END-IF
+                   ELSE
+                       PERFORM LX-LITCH
+                       ADD 1 TO LX-COL
+                   END-IF
                END-IF
            END-PERFORM
-           IF LX-LL = 0
-               MOVE "empty literal" TO ER-MSG
-               PERFORM LEX-FATAL
-           END-IF
-           MOVE "A" TO LX-TYP
-           IF LX-HEX = "Y"
-               PERFORM LX-HEXLIT
-           END-IF
-           PERFORM ADD-TOKEN.
+           IF LX-CONT = "N"
+               IF LX-LL = 0
+                   MOVE "empty literal" TO ER-MSG
+                   PERFORM LEX-FATAL
+               END-IF
+               MOVE "A" TO LX-TYP
+               IF LX-HEX = "Y"
+                   PERFORM LX-HEXLIT
+               END-IF
+               PERFORM ADD-TOKEN
+           END-IF.
       * X"..." keeps its hex digits, in upper case, as a token of type
       * H; OPND-ALNLIT turns each pair into one byte of the C string
        LX-HEXLIT.
