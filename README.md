@@ -69,6 +69,10 @@ is a loud error that names the feature, never silently wrong code.
   AFTER`, `VARYING`) and inline `PERFORM ... END-PERFORM`; `GO TO`,
   `EXIT PARAGRAPH`/`SECTION`/`PERFORM [CYCLE]`, `CONTINUE`, `SET ... TO
   TRUE`, `STOP RUN`, `GOBACK`, `RETURN-CODE`.
+- `CALL "name"` of a C function, as `cobc -fstatic-call` does it:
+  `USING` `BY REFERENCE` (an item's address) and `BY VALUE` (an integer),
+  `RETURNING` the function's `int`, or all 64 bits into an 8-byte item;
+  `END-CALL`. Calls of COBOL programs are milestone 8.
 - `LINE SEQUENTIAL` files: `OPEN INPUT`/`OUTPUT`/`EXTEND`, `READ [INTO]
   AT END / NOT AT END`, `WRITE [FROM]`, `CLOSE`, `FILE STATUS`; `DISPLAY`.
   `ASSIGN TO` a literal, a data item (its text when the file is opened) or

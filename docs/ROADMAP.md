@@ -190,6 +190,11 @@ and the `ourobol` profile no longer needs `--no-files` or `--no-sort`.
 `PROCEDURE DIVISION USING`, `EXIT PROGRAM`, `GOBACK`, several programs in
 one file (`END PROGRAM`), then nested programs and `IS RECURSIVE`.
 
+A `CALL` of a C function is already in: a literal name, `BY REFERENCE`
+and `BY VALUE`, `RETURNING`, compiled to a direct C call. Once a file can
+hold COBOL programs, a `CALL` of a name the file defines calls that program
+and any other name stays a C call, as with `cobc -fstatic-call`.
+
 This is the one design change on the list. Today a program is one C
 `main` with one `PERFORM` stack. Each program becomes a C function with
 its own storage and stack, and `main` calls the first one.
