@@ -1471,6 +1471,7 @@
               OR CT-TXT = "COMP-5" OR CT-TXT = "COMPUTATIONAL-5"
               OR CT-TXT = "BINARY-CHAR" OR CT-TXT = "BINARY-SHORT"
               OR CT-TXT = "BINARY-LONG" OR CT-TXT = "BINARY-DOUBLE"
+              OR CT-TXT = "BINARY-LONG-LONG"
                MOVE "Y" TO W-ISUS
            END-IF.
       *
@@ -1675,7 +1676,8 @@
                     OR CT-TXT = "COMP-5" OR CT-TXT = "COMPUTATIONAL-5"
                     OR CT-TXT = "BINARY-CHAR" OR CT-TXT = "BINARY-SHORT"
                     OR CT-TXT = "BINARY-LONG"
-                    OR CT-TXT = "BINARY-DOUBLE")
+                    OR CT-TXT = "BINARY-DOUBLE"
+                    OR CT-TXT = "BINARY-LONG-LONG")
                    PERFORM USAGE-WORD
                WHEN CT-TYP = "W"
                     AND (CT-TXT = "COMP-1" OR CT-TXT = "COMP-2"
@@ -1711,6 +1713,7 @@
                WHEN "BINARY-LONG"
                    MOVE "4" TO D-USE(D-N)
                WHEN "BINARY-DOUBLE"
+               WHEN "BINARY-LONG-LONG"
                    MOVE "8" TO D-USE(D-N)
                WHEN OTHER
                    MOVE "B" TO D-USE(D-N)
