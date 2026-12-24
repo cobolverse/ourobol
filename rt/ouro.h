@@ -56,47 +56,238 @@ static void rt_push(void *ret, int end)
    and cut to its digits) or RT_N (COMP-5, BINARY-CHAR and the like:
    native byte order, cut only by its size) of its digits and sign flag.
    RT_MV marks a MOVE, which stores the absolute value in an unsigned
-   RT_N item where arithmetic wraps around. */
+   RT_N item where arithmetic wraps around.
+
+   RT_I and RT_J are items whose bytes the program never looks at (the
+   compiler checks: NAT-ITEMS in ourobol.cob). They live outside ws as
+   integers of 1, 2, 4 or 8 bytes, declared by RT_ITEM. RT_I stands in for
+   a DISPLAY item, which can hold a minus zero (-100 cut to S99); that is
+   the lowest integer, RT_MZ, here. RT_J stands in for a PACKED-DECIMAL or
+   BINARY one. */
 #define RT_P(d, s) (2 | (s) | ((d) << 4))
 #define RT_B(d, s) (4 | (s) | ((d) << 4))
 #define RT_N(d, s) (6 | (s) | ((d) << 4))
+#define RT_I(d, s) (0x3000 | (s) | ((d) << 4))
+#define RT_J(d, s) (0x1000 | (s) | ((d) << 4))
 #define RT_MV 8
+#define RT_NAT(f) ((f) & 0x1000)
 #define RT_USE(f) (((f) >> 1) & 3)
-#define RT_DIG(f) ((f) >> 4)
+#define RT_DIG(f) (((f) >> 4) & 0xFF)
+#define RT_MZ(n) (-(1LL << (8 * (n) - 2)) * 2)
+#define RT_ITEM(name, size) \
+    static unsigned char name[size] __attribute__((aligned(8)))
+#define RT_LIKELY(x) __builtin_expect(!!(x), 1)
+#if defined __BYTE_ORDER__ && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define RT_LE 1
+#else
+#define RT_LE 0
+#endif
 
-static unsigned long long rt_p10u(int d)
+typedef unsigned long long rt64;
+
+/* 10 ** d, d from 0 to 19 */
+static const rt64 rt_p10ut[20] = {
+    1ULL, 10ULL, 100ULL, 1000ULL, 10000ULL, 100000ULL, 1000000ULL,
+    10000000ULL, 100000000ULL, 1000000000ULL, 10000000000ULL,
+    100000000000ULL, 1000000000000ULL, 10000000000000ULL,
+    100000000000000ULL, 1000000000000000ULL, 10000000000000000ULL,
+    100000000000000000ULL, 1000000000000000000ULL,
+    10000000000000000000ULL
+};
+
+static inline rt64 rt_p10u(int d)
 {
-    unsigned long long m = 1;
-    while (d-- > 0)
-        m *= 10;
-    return m;
+    return rt_p10ut[d];
+}
+
+/* v mod 10 ** d. Most values fit already, and a comparison is cheaper
+   than a division; so is a 64-bit division than a 128-bit one. */
+static inline rt64 rt_cut(rtu v, int d)
+{
+    const rt64 m = rt_p10u(d);
+    if (RT_LIKELY(v < m))
+        return (rt64)v;
+    return v >> 64 ? (rt64)(v % m) : (rt64)v % m;
+}
+
+/* n bytes (0 to 8) as a little-endian number, and back. A read takes the
+   same pieces as the write before it, so the processor can hand the
+   bytes over without waiting for them to reach memory. */
+static inline rt64 rt_ld(const unsigned char *p, int n)
+{
+#if RT_LE
+    rt64 x = 0;
+    unsigned a;
+    unsigned short b;
+    int k = 0;
+    if (n == 8) {
+        memcpy(&x, p, 8);
+        return x;
+    }
+    if (n & 4) {
+        memcpy(&a, p, 4);
+        x = a;
+        k = 4;
+    }
+    if (n & 2) {
+        memcpy(&b, p + k, 2);
+        x |= (rt64)b << (8 * k);
+        k += 2;
+    }
+    if (n & 1)
+        x |= (rt64)p[k] << (8 * k);
+    return x;
+#else
+    rt64 x = 0;
+    while (n-- > 0)
+        x = x << 8 | p[n];
+    return x;
+#endif
+}
+
+static inline void rt_st8(unsigned char *p, int n, rt64 x)
+{
+#if RT_LE
+    unsigned a;
+    unsigned short b;
+    if (n == 8) {
+        memcpy(p, &x, 8);
+        return;
+    }
+    if (n & 4) {
+        a = (unsigned)x;
+        memcpy(p, &a, 4);
+        p += 4;
+        x >>= 32;
+    }
+    if (n & 2) {
+        b = (unsigned short)x;
+        memcpy(p, &b, 2);
+        p += 2;
+        x >>= 16;
+    }
+    if (n & 1)
+        *p = (unsigned char)x;
+#else
+    while (n-- > 0) {
+        *p++ = (unsigned char)x;
+        x >>= 8;
+    }
+#endif
+}
+
+/* The number in 8 digits, first digit in the low byte, all at once: join
+   neighbours into 4 pairs, 2 fours, then the whole. A half byte that is
+   not a digit (10 to 15) counts as its value, as digit by digit. */
+static inline rt64 rt_undig8(rt64 x)
+{
+    x &= 0x0F0F0F0F0F0F0F0FULL;
+    x = (x * 10 + (x >> 8)) & 0x00FF00FF00FF00FFULL;
+    x = (x * 100 + (x >> 16)) & 0x0000FFFF0000FFFFULL;
+    return (x * 10000 + (x >> 32)) & 0xFFFFFFFFULL;
+}
+
+/* the 8 digits of v < 10 ** 8, first digit in the low byte */
+static inline rt64 rt_dig8(rt64 v)
+{
+    rt64 q;
+    v = v / 10000 | (v % 10000) << 32;
+    q = (v * 10486 >> 20) & 0x0000007F0000007FULL;
+    v = q | (v - q * 100) << 16;
+    q = (v * 103 >> 10) & 0x000F000F000F000FULL;
+    return q | (v - q * 10) << 8;
 }
 
 /* the raw bits of an n-byte binary item, big-endian or native */
-static unsigned long long rt_gbits(const unsigned char *p, int n, int big)
+static inline rt64 rt_gbits(const unsigned char *p, int n, int big)
 {
-    unsigned long long u = 0;
-    int i;
-    for (i = 0; i < n; i++)
-        u = u << 8 | p[big ? i : n - 1 - i];
-    return u;
+    rt64 u = rt_ld(p, n);
+    return big && n > 0 ? __builtin_bswap64(u) >> (8 * (8 - n)) : u;
 }
 
-static rtn rt_gzx(const unsigned char *p, int n, int f)
+/* the value of a PACKED-DECIMAL item's first 1 to 8 bytes, big-endian in
+   the high end of x: two digits a byte */
+static inline rt64 rt_unpack(rt64 x)
+{
+    x -= 6 * (x >> 4 & 0x0F0F0F0F0F0F0F0FULL);
+    x = (x >> 8 & 0x00FF00FF00FF00FFULL) * 100 + (x & 0x00FF00FF00FF00FFULL);
+    x = (x >> 16 & 0x0000FFFF0000FFFFULL) * 10000
+        + (x & 0x0000FFFF0000FFFFULL);
+    return (x >> 32) * 100000000 + (x & 0xFFFFFFFFULL);
+}
+
+/* v < 10 ** 16 as 16 packed digits */
+static inline rt64 rt_pack16(rt64 v)
+{
+    rt64 x[2];
+    int i;
+    x[0] = rt_dig8(v / 100000000);
+    x[1] = rt_dig8(v % 100000000);
+    for (i = 0; i < 2; i++) {
+        x[i] = __builtin_bswap64(x[i]);
+        x[i] = (x[i] | x[i] >> 4) & 0x00FF00FF00FF00FFULL;
+        x[i] = (x[i] | x[i] >> 8) & 0x0000FFFF0000FFFFULL;
+        x[i] = (x[i] | x[i] >> 16) & 0xFFFFFFFFULL;
+    }
+    return x[0] << 32 | x[1];
+}
+
+/* an integer outside ws, n bytes long */
+static inline long long rt_geti(const unsigned char *p, int n)
+{
+    int i;
+    short h;
+    long long l;
+    switch (n) {
+    case 1:
+        return (signed char)*p;
+    case 2:
+        memcpy(&h, p, 2);
+        return h;
+    case 4:
+        memcpy(&i, p, 4);
+        return i;
+    default:
+        memcpy(&l, p, 8);
+        return l;
+    }
+}
+
+static inline void rt_puti(unsigned char *p, int n, long long l)
+{
+    int i = (int)l;
+    short h = (short)l;
+    switch (n) {
+    case 1:
+        *p = (unsigned char)l;
+        break;
+    case 2:
+        memcpy(p, &h, 2);
+        break;
+    case 4:
+        memcpy(p, &i, 4);
+        break;
+    default:
+        memcpy(p, &l, 8);
+    }
+}
+
+static inline rtn rt_gzx(const unsigned char *p, int n, int f)
 {
     if (RT_USE(f) == 1) {
-        rtn v = 0;
-        int i, sign = 0;
-        for (i = 0; i < n; i++) {
-            v = v * 10 + (p[i] >> 4);
-            if (i < n - 1)
-                v = v * 10 + (p[i] & 15);
-            else
-                sign = p[i] & 15;
+        rt64 x, v = 0;
+        int sign;
+        if (n > 8) {            /* 9 or 10 bytes: 17 to 19 digits */
+            v = rt_unpack(rt_gbits(p, n - 8, 1)) * 1000000000000000ULL;
+            p += n - 8;
+            n = 8;
         }
-        return sign == 0xD || sign == 0xB ? -v : v;
+        x = rt_gbits(p, n, 1);
+        sign = (int)(x & 15);
+        v += rt_unpack(x >> 4);
+        return sign == 0xD || sign == 0xB ? -(rtn)v : (rtn)v;
     } else {
-        unsigned long long u = rt_gbits(p, n, RT_USE(f) == 2);
+        rt64 u = rt_gbits(p, n, RT_USE(f) == 2);
         if (!(f & 1))
             return (rtn)u;
         if (n < 8 && (u >> (8 * n - 1)) & 1)
@@ -105,49 +296,43 @@ static rtn rt_gzx(const unsigned char *p, int n, int f)
     }
 }
 
-static void rt_szx(unsigned char *p, int n, int f, rtn v)
+static inline void rt_szx(unsigned char *p, int n, int f, rtn v)
 {
-    int neg = v < 0, i;
+    int neg = v < 0;
     rtu w = neg ? (rtu)0 - (rtu)v : (rtu)v;
-    unsigned long long u;
+    rt64 u;
     switch (RT_USE(f)) {
     case 1:
-        u = (unsigned long long)(w % rt_p10u(RT_DIG(f)));
-        p[n - 1] = (unsigned char)((u % 10) << 4
-                   | (!(f & 1) ? 0xF : neg && u ? 0xD : 0xC));
-        u /= 10;
-        for (i = n - 2; i >= 0; i--) {
-            p[i] = (unsigned char)(u % 10);
-            u /= 10;
-            p[i] |= (unsigned char)(u % 10 << 4);
-            u /= 10;
+        u = rt_cut(w, RT_DIG(f));
+        neg = !(f & 1) ? 0xF : neg && u ? 0xD : 0xC;
+        if (n > 8) {
+            rt64 h = rt_pack16(u / 1000000000000000ULL);
+            rt_st8(p, n - 8, __builtin_bswap64(h) >> (8 * (16 - n)));
+            u %= 1000000000000000ULL;
+            p += n - 8;
+            n = 8;
         }
+        u = rt_pack16(u) << 4 | (rt64)neg;
+        rt_st8(p, n, __builtin_bswap64(u) >> (8 * (8 - n)));
         return;
     case 2:
-        u = (unsigned long long)(w % rt_p10u(RT_DIG(f)));
+        u = rt_cut(w, RT_DIG(f));
         if (neg && (f & 1))
             u = 0ULL - u;
-        for (i = n - 1; i >= 0; i--) {
-            p[i] = (unsigned char)u;
-            u >>= 8;
-        }
+        rt_st8(p, n, __builtin_bswap64(u) >> (8 * (8 - n)));
         return;
     default:
         if (!neg || ((f & RT_MV) && !(f & 1)))
-            u = (unsigned long long)w;
+            u = (rt64)w;
         else
-            u = (unsigned long long)v;
-        for (i = 0; i < n; i++) {
-            p[i] = (unsigned char)u;
-            u >>= 8;
-        }
+            u = (rt64)v;
+        rt_st8(p, n, u);
     }
 }
 
-static rtn rt_gz(const unsigned char *p, int n, int sgn)
+/* an item of more than 18 digits' worth of bytes: digit by digit */
+static rtn rt_gzlong(const unsigned char *p, int n, int sgn)
 {
-    if (sgn > 1)
-        return rt_gzx(p, n, sgn);
     rtn v = 0;
     int i, neg = 0;
     for (i = 0; i < n - 1; i++)
@@ -161,15 +346,10 @@ static rtn rt_gz(const unsigned char *p, int n, int sgn)
     return neg ? -v : v;
 }
 
-static void rt_sz(unsigned char *p, int n, int sgn, rtn v)
+static void rt_szlong(unsigned char *p, int n, int sgn, rtn v)
 {
-    rtu u;
     int i, neg = v < 0;
-    if (sgn > 1) {
-        rt_szx(p, n, sgn, v);
-        return;
-    }
-    u = neg ? (rtu)0 - (rtu)v : (rtu)v;
+    rtu u = neg ? (rtu)0 - (rtu)v : (rtu)v;
     for (i = n - 1; i >= 0; i--) {
         p[i] = (unsigned char)('0' + (int)(u % 10));
         u /= 10;
@@ -178,7 +358,84 @@ static void rt_sz(unsigned char *p, int n, int sgn, rtn v)
         p[n - 1] = (unsigned char)(0x70 | (p[n - 1] & 15));
 }
 
-static rtn rt_add(rtn a, rtn b)
+static inline rtn rt_gz(const unsigned char *p, int n, int sgn)
+{
+    rt64 v, x;
+    if (RT_NAT(sgn)) {
+        long long i = rt_geti(p, n);
+        if ((sgn & 0x2001) == 0x2001 && i == RT_MZ(n))
+            i = 0;
+        return i;
+    }
+    if (sgn > 1)
+        return rt_gzx(p, n, sgn);
+    if (n < 1 || n > 18)
+        return rt_gzlong(p, n, sgn);
+    if (n <= 8) {
+        x = rt_ld(p, n) << (8 * (8 - n));
+        v = rt_undig8(x);
+    } else {
+        /* the last 8 digits, the 8 before them, and the first 2 */
+        x = rt_ld(p + n - 8, 8);
+        v = rt_undig8(x);
+        if (n <= 16)
+            v += rt_undig8(rt_ld(p, n - 8) << (8 * (16 - n))) * 100000000;
+        else {
+            v += rt_undig8(rt_ld(p + n - 16, 8)) * 100000000;
+            v += rt_undig8(rt_ld(p, n - 16) << (8 * (24 - n)))
+                 * 10000000000000000ULL;
+        }
+    }
+    return sgn && x >> 60 == 7 ? -(rtn)v : (rtn)v;
+}
+
+static inline void rt_sz(unsigned char *p, int n, int sgn, rtn v)
+{
+    const rt64 zeros = 0x3030303030303030ULL;
+    int neg = v < 0;
+    rt64 u, x;
+    if (RT_NAT(sgn)) {
+        long long i;
+        u = rt_cut(neg ? (rtu)0 - (rtu)v : (rtu)v, RT_DIG(sgn));
+        i = (long long)u;
+        if ((sgn & 1) && neg)
+            i = i == 0 && (sgn & 0x2000) ? RT_MZ(n) : -i;
+        rt_puti(p, n, i);
+        return;
+    }
+    if (sgn > 1) {
+        rt_szx(p, n, sgn, v);
+        return;
+    }
+    if (n < 1 || n > 18) {
+        rt_szlong(p, n, sgn, v);
+        return;
+    }
+    u = rt_cut(neg ? (rtu)0 - (rtu)v : (rtu)v, n);
+    neg = sgn && neg ? 0x40 : 0;        /* '0' + 0x40 is 'p' */
+    if (n <= 8) {
+        x = rt_dig8(u) | zeros | (rt64)neg << 56;
+        rt_st8(p, n, x >> (8 * (8 - n)));
+        return;
+    }
+    x = rt_dig8(u % 100000000) | zeros | (rt64)neg << 56;
+    u /= 100000000;
+    rt_st8(p + n - 8, 8, x);
+    if (n > 16) {
+        x = rt_dig8(u % 100000000) | zeros;
+        rt_st8(p + n - 16, 8, x);
+        x = rt_dig8(u / 100000000) | zeros;
+        rt_st8(p, n - 16, x >> (8 * (24 - n)));
+    } else {
+        x = rt_dig8(u) | zeros;
+        rt_st8(p, n - 8, x >> (8 * (16 - n)));
+    }
+}
+
+/* both halves of a pair fit in 64 bits, as nearly all do */
+#define RT_FIT(a, b) ((a) == (long long)(a) && (b) == (long long)(b))
+
+static inline rtn rt_add(rtn a, rtn b)
 {
     rtn r;
     if (__builtin_add_overflow(a, b, &r))
@@ -186,7 +443,7 @@ static rtn rt_add(rtn a, rtn b)
     return r;
 }
 
-static rtn rt_sub(rtn a, rtn b)
+static inline rtn rt_sub(rtn a, rtn b)
 {
     rtn r;
     if (__builtin_sub_overflow(a, b, &r))
@@ -194,20 +451,24 @@ static rtn rt_sub(rtn a, rtn b)
     return r;
 }
 
-static rtn rt_mul(rtn a, rtn b)
+static inline rtn rt_mul(rtn a, rtn b)
 {
     rtn r;
+    if (RT_LIKELY(RT_FIT(a, b)))
+        return (rtn)(long long)a * (long long)b;
     if (__builtin_mul_overflow(a, b, &r))
         rt_fatal("intermediate result exceeds 128 bits");
     return r;
 }
 
-static rtn rt_div(rtn a, rtn b)
+static inline rtn rt_div(rtn a, rtn b)
 {
     if (b == 0)
         rt_fatal("division by zero");
     if (b == -1)
         return rt_sub(0, a);
+    if (RT_LIKELY(RT_FIT(a, b)))
+        return (long long)a / (long long)b;
     return a / b;               /* truncates toward zero, as COBOL stores */
 }
 
@@ -241,31 +502,29 @@ typedef __int128 rtw;
 typedef struct { rtw v; int s; } rtd;
 #define RT_DMAX 38
 
-static rtw rt_p10t[RT_DMAX + 1];
+#define RT_E19 ((rtw)10000000000000000000ULL)
 
-static rtw rt_p10(int k)
+/* 10 ** k, k from 0 to 38 */
+static inline rtw rt_p10(int k)
 {
-    if (!rt_p10t[0]) {
-        int i;
-        rt_p10t[0] = 1;
-        for (i = 1; i <= RT_DMAX; i++)
-            rt_p10t[i] = rt_p10t[i - 1] * 10;
-    }
-    return rt_p10t[k];
+    return k < 20 ? (rtw)rt_p10ut[k] : RT_E19 * rt_p10ut[k - 19];
 }
 
-/* how many digits |v| has; 0 has none */
-static int rt_ddigs(rtw v)
+/* how many digits |v| has; 0 has none. The number of bits gives it to
+   within one: 1233 / 4096 is just over log10(2). */
+static inline int rt_ddigs(rtw v)
 {
-    int n = 0;
-    if (v < 0)
-        v = -v;
-    while (n <= RT_DMAX && v >= rt_p10(n))
-        n++;
-    return n;
+    rtu u = v < 0 ? (rtu)0 - (rtu)v : (rtu)v;
+    int n;
+    if (u == 0)
+        return 0;
+    n = u >> 64 ? 128 - __builtin_clzll((rt64)(u >> 64))
+                : 64 - __builtin_clzll((rt64)u);
+    n = n * 1233 >> 12;
+    return n > RT_DMAX || u >= (rtu)rt_p10(n) ? n + 1 : n;
 }
 
-static rtd rt_dk(rtn v, int s)
+static inline rtd rt_dk(rtn v, int s)
 {
     rtd r;
     r.v = v;
@@ -281,7 +540,7 @@ static void rt_dcut(rtd *a, int k)
 }
 
 /* bring a back under 38 digits and 38 decimal places, and s up to 0 */
-static rtd rt_dfit(rtd a)
+static rtd rt_dfitslow(rtd a)
 {
     while (a.s < 0) {
         if (rt_ddigs(a.v) >= RT_DMAX)
@@ -299,6 +558,14 @@ static rtd rt_dfit(rtd a)
     return a;
 }
 
+static inline rtd rt_dfit(rtd a)
+{
+    const rtw m = RT_E19 * RT_E19;
+    if (RT_LIKELY(a.s >= 0 && a.s <= RT_DMAX && a.v < m && a.v > -m))
+        return a;
+    return rt_dfitslow(a);
+}
+
 /* give a and b the same scale: raise the smaller one as far as it goes,
    then cut the other down to it */
 static void rt_dalign(rtd *a, rtd *b)
@@ -310,6 +577,11 @@ static void rt_dalign(rtd *a, rtd *b)
     lo = a->s < b->s ? a : b;
     hi = lo == a ? b : a;
     k = hi->s - lo->s;
+    if (RT_LIKELY(k <= 18 && lo->v == (long long)lo->v)) {
+        lo->v *= (long long)rt_p10u(k);         /* at most 37 digits */
+        lo->s = hi->s;
+        return;
+    }
     room = lo->v ? RT_DMAX - rt_ddigs(lo->v) : k;
     if (room > k)
         room = k;
@@ -349,6 +621,11 @@ static rtd rt_dsub(rtd a, rtd b)
 static rtd rt_dmul(rtd a, rtd b)
 {
     rtd r;
+    if (RT_LIKELY(RT_FIT(a.v, b.v))) {          /* at most 38 digits */
+        r.v = (rtw)(long long)a.v * (long long)b.v;
+        r.s = a.s + b.s;
+        return rt_dfit(r);
+    }
     while (rt_ddigs(a.v) + rt_ddigs(b.v) > RT_DMAX) {
         rtd *c = a.s > b.s || (a.s == b.s && rt_ddigs(a.v) >= rt_ddigs(b.v))
                  ? &a : &b;
@@ -365,7 +642,7 @@ static rtd rt_ddiv(rtd a, rtd b)
 {
     rtd r;
     rtw m, d;
-    int k, neg;
+    int k, neg, most;
     if (b.v == 0)
         rt_fatal("division by zero");
     if (a.v == 0)
@@ -377,20 +654,35 @@ static rtd rt_ddiv(rtd a, rtd b)
         rt_dcut(&b, k);
     if (b.v == 0)
         rt_fatal("division by zero");
-    /* long division, one digit at a time, until the quotient has 38
+    /* long division until it comes out even or the quotient has 38
        digits or 38 decimal places: every quotient keeps all the digits
-       that fit, so two of them line up the way GnuCOBOL's do */
+       that fit, so two of them line up the way GnuCOBOL's do. A step
+       takes as many digits as leave the remainder within 38. */
     neg = (a.v < 0) != (b.v < 0);
     m = a.v < 0 ? -a.v : a.v;
     d = b.v < 0 ? -b.v : b.v;
     r.v = m / d;
-    m %= d;
+    m -= r.v * d;
     r.s = a.s - b.s;
+    most = RT_DMAX - rt_ddigs(d);
+    most = most > 19 ? 19 : most < 1 ? 1 : most;
     while (m != 0 && r.s < RT_DMAX && rt_ddigs(r.v) < RT_DMAX) {
-        m *= 10;
-        r.v = r.v * 10 + m / d;
-        m %= d;
-        r.s++;
+        rt64 q;
+        int j = RT_DMAX - rt_ddigs(r.v);
+        if (j > RT_DMAX - r.s)
+            j = RT_DMAX - r.s;
+        if (j > most)
+            j = most;
+        m *= rt_p10(j);
+        q = (rt64)((rtu)m / (rtu)d);
+        m -= d * q;
+        if (m == 0)             /* it came out even some digits ago */
+            while (q % 10 == 0 && j > 1) {
+                q /= 10;
+                j--;
+            }
+        r.v = r.v * rt_p10(j) + q;
+        r.s += j;
     }
     if (neg)
         r.v = -r.v;
@@ -462,7 +754,8 @@ static void rt_dsz(unsigned char *p, int n, int sgn, int s, int rnd, rtd x)
         rt_sz(p, n, sgn, (rtn)(long long)(unsigned long long)v);
         return;
     }
-    v %= m;
+    if (d > 0 || v >= m || v <= -m)
+        v %= m;
     while (d-- > 0)
         v = v * 10 % m;
     rt_sz(p, n, sgn, (rtn)v);
@@ -529,7 +822,7 @@ static void rt_mvnx(unsigned char *d, int dl, const unsigned char *s, int sl,
                     int f)
 {
     unsigned char t[20];
-    rtn v = rt_gzx(s, sl, f);
+    rtn v = rt_gz(s, sl, f);
     unsigned long long u = (unsigned long long)(v < 0 ? -v : v);
     int i, k = RT_DIG(f);
     for (i = k - 1; i >= 0; i--) {
@@ -623,13 +916,16 @@ static void rt_fillall(unsigned char *d, int dl, const unsigned char *s,
 static int rt_cmpa(const unsigned char *a, int al, const unsigned char *b,
                    int bl)
 {
-    int i, n = al > bl ? al : bl;
-    for (i = 0; i < n; i++) {
-        int x = i < al ? a[i] : ' ';
-        int y = i < bl ? b[i] : ' ';
-        if (x != y)
-            return x < y ? -1 : 1;
-    }
+    int n = al < bl ? al : bl;
+    int c = memcmp(a, b, (size_t)n);
+    if (c)
+        return c < 0 ? -1 : 1;
+    for (; n < al; n++)         /* the longer one against spaces */
+        if (a[n] != ' ')
+            return a[n] < ' ' ? -1 : 1;
+    for (; n < bl; n++)
+        if (b[n] != ' ')
+            return b[n] > ' ' ? -1 : 1;
     return 0;
 }
 
@@ -663,7 +959,7 @@ static int rt_isnum(const unsigned char *p, int n, int sgn)
 {
     int i;
     if (sgn > 1) {
-        if (RT_USE(sgn) != 1)
+        if (RT_USE(sgn) != 1)   /* RT_I too: it only ever held numbers */
             return 1;
         for (i = 0; i < n; i++) {
             int hi = p[i] >> 4, lo = p[i] & 15;
@@ -709,6 +1005,14 @@ static const unsigned char *rt_fb(int c)
     return &b[c];
 }
 
+/* is the pattern d here? Its first byte rarely matches, so look at that
+   before calling memcmp */
+static inline int rt_at(const unsigned char *s, const unsigned char *d,
+                        int dl)
+{
+    return *s == *d && (dl == 1 || memcmp(s, d, (size_t)dl) == 0);
+}
+
 static int rt_find(const unsigned char *s, int sl, const unsigned char *d,
                    int dl)
 {
@@ -716,7 +1020,7 @@ static int rt_find(const unsigned char *s, int sl, const unsigned char *d,
     if (dl <= 0)
         return -1;
     for (i = 0; i + dl <= sl; i++)
-        if (memcmp(s + i, d, (size_t)dl) == 0)
+        if (rt_at(s + i, d, dl))
             return i;
     return -1;
 }
@@ -812,7 +1116,7 @@ static int rt_usn(void)
         for (j = 0; j < rt_udn; j++) {
             int dl = rt_udl[j], next;
             if (dl <= 0 || i + dl > rt_usl
-                || memcmp(rt_us + i, rt_ud[j], (size_t)dl) != 0)
+                || !rt_at(rt_us + i, rt_ud[j], dl))
                 continue;
             rt_usf = rt_us + start;
             rt_usfl = i - start;
@@ -921,9 +1225,34 @@ static void rt_ir(int kind, const unsigned char *p, int pl,
 
 static void rt_ipass(int rep)
 {
-    int i = 0, k, j;
-    for (k = 0; k < rt_ion; k++)
+    int i = 0, k, j, ops = 0, one = 0;
+    for (k = 0; k < rt_ion; k++) {
         rt_io[k].live = 1;
+        if (rt_io[k].rep == rep) {
+            ops++;
+            one = k;
+        }
+    }
+    if (ops == 0)
+        return;
+    if (ops == 1 && rt_io[one].kind == 1) {     /* one ALL: no rivals */
+        struct rt_iop *o = &rt_io[one];
+        for (i = o->lo; i + o->pl <= o->hi; i += o->pl) {
+            const unsigned char *at = memchr(rt_ip + i, o->p[0],
+                                    (size_t)(o->hi - o->pl + 1 - i));
+            if (!at)
+                return;
+            i = (int)(at - rt_ip);
+            if (!rt_at(at, o->p, o->pl)) {
+                i -= o->pl - 1;         /* on to the next byte */
+                continue;
+            }
+            o->n++;
+            for (j = 0; rep && j < o->pl; j++)
+                rt_ip[i + j] = o->r[o->rl == o->pl ? j : 0];
+        }
+        return;
+    }
     while (i < rt_ipl) {
         int hit = -1;
         for (k = 0; k < rt_ion && hit < 0; k++) {
@@ -931,8 +1260,7 @@ static void rt_ipass(int rep)
             if (o->rep != rep || !o->live || i < o->lo || i >= o->hi)
                 continue;
             if (o->kind == 0 || (i + o->pl <= o->hi
-                                 && memcmp(rt_ip + i, o->p,
-                                           (size_t)o->pl) == 0))
+                                 && rt_at(rt_ip + i, o->p, o->pl)))
                 hit = k;
             else if (o->kind == 2)
                 o->live = 0;
@@ -1014,13 +1342,16 @@ static void rt_dispd(const unsigned char *p, int n, int sgn, int s)
         /* packed or binary: as many digits as its PICTURE, or for COMP-5
            and the like as many as its size can hold */
         char t[24];
-        rtn v = rt_gzx(p, n, sgn);
+        rtn v = rt_gz(p, n, sgn);
         int neg = (sgn & 1) && v < 0;
         unsigned long long u = !(sgn & 1) && RT_USE(sgn) == 3
             ? rt_gbits(p, n, 0)
             : (unsigned long long)(neg ? -v : v);
         int k = RT_USE(sgn) != 3 ? RT_DIG(sgn)
                 : n == 1 ? 3 : n == 2 ? 5 : n == 4 ? 10 : 20;
+        if (RT_NAT(sgn)) {      /* a minus zero shows its sign */
+            neg = rt_geti(p, n) < 0;
+        }
         if (sgn & 1)
             putchar(neg ? '-' : '+');
         for (i = k - 1; i >= 0; i--) {

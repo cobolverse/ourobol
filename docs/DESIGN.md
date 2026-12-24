@@ -37,13 +37,24 @@ that builds text owns one, so `PARSE-OPND` (builder 1) can call
 - **Storage** is `static unsigned char ws[N]`, laid out exactly as the DATA
   DIVISION says, so group moves, `REDEFINES` and reference modification are
   plain byte operations.
+- **Numbers whose digits nobody looks at** are not in `ws` at all. ourobol
+  reads the program twice. Pass 1 writes nothing and marks every item whose
+  bytes the program can see (`EXPOSE`): anything redefined or renamed by a
+  `REDEFINES`, in a group that is moved, compared, displayed or written, used
+  as text, or given to `CALL`, `STRING`, `INSPECT` and the like. In pass 2 every
+  other number (`NAT-ITEMS` sets `D-NAT`) is a C array `n<item>` of 1, 2, 4
+  or 8-byte integers, one element unless a table is around it. `rt_gz` and
+  `rt_sz` take these too, with a format `RT_I` (stands in for `DISPLAY`) or
+  `RT_J` (`PACKED-DECIMAL` and `BINARY`), and cut to the same digits. A
+  DISPLAY item can hold minus zero; `RT_MZ` is the integer that means it.
+  When in doubt an item is exposed: that costs time, never a wrong answer.
 - **Numbers** are stored as GnuCOBOL stores them. `USAGE DISPLAY` is
   ASCII digits, sign overpunched on the last byte (`0x70 + digit` when
   negative). `PACKED-DECIMAL` is two digits a byte with the sign in the
   last nibble (`C`, `D`, or `F` when unsigned). `BINARY` is big-endian
   and cut to its digits; `COMP-5` and `BINARY-CHAR` and the like are in
   the machine's byte order and only wrap around at their size. `rt_gz`
-  reads any of them into a 128-bit integer and `rt_sz` stores one,
+  reads any of them (eight digits at a time) into a 128-bit integer and `rt_sz` stores one,
   truncating as COBOL does. Their third argument says which: a DISPLAY
   item's sign flag, `0` or `1`, so DISPLAY items compile as they always
   did, or `RT_P`, `RT_B` or `RT_N` of the digits and sign flag.

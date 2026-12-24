@@ -125,4 +125,20 @@ it.
 array laid out exactly as the DATA DIVISION says, numeric items are ASCII
 digits with the sign overpunched GnuCOBOL's way, every paragraph is a C
 label, and `PERFORM` pushes a return address (`&&label`, GNU C) and the
-number of the paragraph that ends the range.
+number of the paragraph that ends the range. A number whose digits the
+program never looks at is a plain C integer instead.
+
+## Speed
+
+Seconds for the programs of
+[cobol-bench](https://github.com/cobolverse/cobol-bench), all with the right
+output, on one 4-CPU virtual machine (2026-12-24, medians of 3 to 5 runs):
+
+| | arith | matrix | money | packed | sieve | sort | strings | txn |
+|---|---|---|---|---|---|---|---|---|
+| GnuCOBOL 3.2 `-O2` | 1.194 | 0.491 | 0.318 | 0.704 | 0.544 | 0.298 | 0.434 | 3.554 |
+| ourobol | 0.038 | 0.006 | 0.091 | 0.039 | 0.008 | 0.003 | 0.079 | 0.158 |
+
+Most of a COBOL program's time goes into turning digits into numbers and
+back. ourobol keeps a number as an integer where nothing can tell, and
+converts eight digits at a time where something can.
