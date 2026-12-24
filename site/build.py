@@ -33,11 +33,17 @@ def main():
     for name in PAGE:
         (shutil.copytree if (HERE / name).is_dir() else shutil.copy)(HERE / name, out / name)
 
-    # -O0: the generated main() is one function of computed gotos, which Emscripten's
-    # optimizer spends minutes on for a compiler that already answers in milliseconds.
-    subprocess.run(["emcc", "-O0", "-w", "-I", ROOT / "rt", ROOT / "build/stage2.c", "-o", out / "ouro.mjs",
+    # The generated main() is one huge function of computed gotos. Plain -O0 gives it a
+    # WebAssembly local per temporary, past the 50,000 Chrome allows, and the full
+    # optimizer spends minutes on it. -O1 code generation without the LLVM passes
+    # shares locals and is quick. Linking at -O0 skips wasm-opt, which is slow here too.
+    obj = out / "ouro.o"
+    subprocess.run(["emcc", "-O1", "-Xclang", "-disable-llvm-passes", "-w", "-I", ROOT / "rt",
+                    "-c", ROOT / "build/stage2.c", "-o", obj], check=True)
+    subprocess.run(["emcc", "-O0", obj, "-o", out / "ouro.mjs",
                     "-sMODULARIZE", "-sEXPORT_ES6", "-sINVOKE_RUN=0", "-sALLOW_MEMORY_GROWTH", "-sENVIRONMENT=worker",
                     "-sEXPORTED_RUNTIME_METHODS=FS,callMain"], check=True)
+    obj.unlink()
 
     source = ROOT / "src/ourobol.cob"
     shutil.copy(source, out / "data/ourobol.cob")
