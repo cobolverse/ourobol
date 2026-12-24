@@ -501,6 +501,19 @@
        01 CB-OP                    PIC X(8).
        01 LV-I-TXT                 PIC X(4000).
        01 LV-I-L                   PIC 9(4).
+      * CALL of a C function: its name, its arguments as C text
+       01 CF-NAME                  PIC X(64).
+       01 CF-NL                    PIC 9(4).
+       01 CF-N                     PIC 9(4).
+       01 CF-I                     PIC 9(4).
+       01 CF-C                     PIC X.
+       01 CF-MODE                  PIC X.
+       01 CF-DONE                  PIC X.
+       01 CF-RET                   PIC X.
+       01 CF-ARGS                  PIC X(4000).
+       01 CF-AL                    PIC 9(4).
+       01 CF-PIECE                 PIC X(1500).
+       01 CF-PL                    PIC 9(4).
       *
        PROCEDURE DIVISION.
        MAIN-PARA.
@@ -4308,6 +4321,8 @@
                    PERFORM ADVANCE
                WHEN "SET"
                    PERFORM ST-SET
+               WHEN "CALL"
+                   PERFORM ST-CALL
                WHEN "END-ADD"
                WHEN "END-SUBTRACT"
                WHEN "END-MULTIPLY"
@@ -4315,6 +4330,7 @@
                WHEN "END-COMPUTE"
                WHEN "END-DISPLAY"
                WHEN "END-WRITE"
+               WHEN "END-CALL"
                    PERFORM ADVANCE
                WHEN OTHER
                    MOVE "unsupported statement" TO ER-MSG
@@ -5442,6 +5458,190 @@
            PERFORM LOAD-TOKS
            MOVE SV-GRP TO R-GRP
            PERFORM GEN-MOVE.
+      *----------------------------------------------------------------
+      * CALL "name" [USING [BY REFERENCE|BY VALUE] x ...]
+      *      [RETURNING r] [END-CALL]
+      * calls the C function name, as cobc -fstatic-call does. Every
+      * argument is a 64-bit integer: BY REFERENCE the item's address,
+      * BY VALUE its integer value. RETURNING takes the function's
+      * int, or all 64 bits when r is 8 bytes long; without it the int
+      * goes to RETURN-CODE. The function is
+      * declared where it is called, under a name of its own with an
+      * asm label, so no header's declaration of it can clash.
+      *----------------------------------------------------------------
+       ST-CALL.
+           PERFORM ADVANCE
+           IF CT-TYP NOT = "A"
+               MOVE "CALL of a data name is not supported" TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           IF CT-LEN < 1 OR CT-LEN > 60
+               MOVE "CALL: the name of a C function, 1 to 60 bytes"
+                   TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           MOVE CT-TXT TO CF-NAME
+           MOVE CT-LEN TO CF-NL
+           PERFORM VARYING CF-I FROM 1 BY 1 UNTIL CF-I > CF-NL
+               MOVE CF-NAME(CF-I:1) TO CF-C
+               IF (CF-C < "a" OR CF-C > "z")
+                  AND (CF-C < "A" OR CF-C > "Z")
+                  AND (CF-C < "0" OR CF-C > "9")
+                  AND CF-C NOT = "_"
+                   MOVE "CALL: not the name of a C function" TO ER-MSG
+                   PERFORM FATAL
+               END-IF
+           END-PERFORM
+           PERFORM ADVANCE
+           MOVE 0 TO CF-N
+           MOVE 0 TO CF-AL
+           MOVE SPACES TO CF-ARGS
+           MOVE "R" TO CF-MODE
+           IF CT-TYP = "W" AND CT-TXT = "USING"
+               PERFORM ADVANCE
+               MOVE "N" TO CF-DONE
+               PERFORM UNTIL CF-DONE = "Y"
+                   PERFORM CF-ARG
+               END-PERFORM
+           END-IF
+           IF CT-TYP = "W" AND (CT-TXT = "ON" OR CT-TXT = "EXCEPTION"
+                   OR CT-TXT = "OVERFLOW")
+               MOVE "CALL ... ON EXCEPTION is not supported" TO ER-MSG
+               PERFORM FATAL
+           END-IF
+      *    the declaration, then the call
+           PERFORM O-START
+           MOVE "{~extern~long~long~rt_cf_" TO W-LIT
+           PERFORM O-W
+           MOVE CF-NAME TO X-TXT
+           MOVE CF-NL TO X-LEN
+           PERFORM O-X
+           MOVE "_" TO W-LIT
+           PERFORM O-W
+           MOVE CF-N TO W-NUM
+           PERFORM O-N
+           MOVE "(" TO W-LIT
+           PERFORM O-W
+           IF CF-N = 0
+               MOVE "void" TO W-LIT
+               PERFORM O-W
+           ELSE
+               PERFORM VARYING CF-I FROM 1 BY 1 UNTIL CF-I > CF-N
+                   IF CF-I > 1
+                       MOVE ",~" TO W-LIT
+                       PERFORM O-W
+                   END-IF
+                   MOVE "long~long" TO W-LIT
+                   PERFORM O-W
+               END-PERFORM
+           END-IF
+           MOVE ")~__asm__(""" TO W-LIT
+           PERFORM O-W
+           MOVE CF-NAME TO X-TXT
+           MOVE CF-NL TO X-LEN
+           PERFORM O-X
+           MOVE """);" TO W-LIT
+           PERFORM O-W
+           PERFORM O-NL
+           PERFORM O-START
+           MOVE "~~long~long~rt_cr~=~rt_cf_" TO W-LIT
+           PERFORM O-W
+           MOVE CF-NAME TO X-TXT
+           MOVE CF-NL TO X-LEN
+           PERFORM O-X
+           MOVE "_" TO W-LIT
+           PERFORM O-W
+           MOVE CF-N TO W-NUM
+           PERFORM O-N
+           MOVE "(" TO W-LIT
+           PERFORM O-W
+           MOVE CF-ARGS TO X-TXT
+           MOVE CF-AL TO X-LEN
+           PERFORM O-X
+           MOVE ");~(void)rt_cr;" TO W-LIT
+           PERFORM O-W
+           PERFORM O-NL
+           IF CT-TYP = "W" AND CT-TXT = "RETURNING"
+               PERFORM ADVANCE
+               PERFORM PARSE-OPND
+               PERFORM NEED-INT-ITEM
+               PERFORM O-START
+               MOVE "~~rt_sz(" TO W-LIT
+               PERFORM O-W
+               PERFORM O-RALS
+               PERFORM O-MVFLAG
+               IF R-NL = 1 AND R-LNX(1:1) = "8"
+                   MOVE ",~(rtn)rt_cr);" TO W-LIT
+               ELSE
+                   MOVE ",~(rtn)(int)rt_cr);" TO W-LIT
+               END-IF
+               PERFORM O-W
+               PERFORM O-NL
+           ELSE
+      *        without RETURNING, the int goes to RETURN-CODE, as in
+      *        GnuCOBOL
+               MOVE "~~rt_rc~=~(rtn)(int)rt_cr;" TO W-LIT
+               PERFORM O-LINE
+           END-IF
+           MOVE "}" TO W-LIT
+           PERFORM O-LINE.
+      * one argument of a CALL, or CF-DONE := Y when there is none
+       CF-ARG.
+           IF CT-TYP = "W" AND CT-TXT = "BY"
+               PERFORM ADVANCE
+           END-IF
+           IF CT-TYP = "W" AND (CT-TXT = "REFERENCE"
+                   OR CT-TXT = "VALUE" OR CT-TXT = "CONTENT")
+               MOVE CT-TXT(1:1) TO CF-MODE
+               PERFORM ADVANCE
+           END-IF
+           PERFORM IS-OPND-START
+           IF W-YES NOT = "Y"
+               MOVE "Y" TO CF-DONE
+               EXIT PARAGRAPH
+           END-IF
+           PERFORM PARSE-OPND
+           ADD 1 TO CF-N
+           IF CF-N > 1
+               MOVE ", " TO CF-PIECE
+               MOVE 2 TO CF-PL
+               PERFORM CF-PUT
+           END-IF
+           MOVE "(long long)(" TO CF-PIECE
+           MOVE 12 TO CF-PL
+           PERFORM CF-PUT
+           EVALUATE CF-MODE
+               WHEN "V"
+                   IF R-VL = 0 OR R-SCL NOT = 0 OR R-DIV NOT = "N"
+                       MOVE "CALL BY VALUE takes an integer" TO ER-MSG
+                       PERFORM FATAL
+                   END-IF
+                   MOVE R-VAL TO CF-PIECE
+                   MOVE R-VL TO CF-PL
+               WHEN "R"
+                   IF R-KND NOT = "D" OR R-AL = 0
+                       MOVE "CALL BY REFERENCE takes a data item"
+                           TO ER-MSG
+                       PERFORM FATAL
+                   END-IF
+                   MOVE R-ADR TO CF-PIECE
+                   MOVE R-AL TO CF-PL
+               WHEN OTHER
+                   MOVE "CALL BY CONTENT is not supported" TO ER-MSG
+                   PERFORM FATAL
+           END-EVALUATE
+           PERFORM CF-PUT
+           MOVE ")" TO CF-PIECE
+           MOVE 1 TO CF-PL
+           PERFORM CF-PUT.
+      * CF-ARGS := CF-ARGS & CF-PIECE(1:CF-PL)
+       CF-PUT.
+           IF CF-AL + CF-PL > 4000
+               MOVE "CALL: too many arguments" TO ER-MSG
+               PERFORM FATAL
+           END-IF
+           MOVE CF-PIECE(1:CF-PL) TO CF-ARGS(CF-AL + 1:CF-PL)
+           ADD CF-PL TO CF-AL.
       *----------------------------------------------------------------
       * DISPLAY
       *----------------------------------------------------------------

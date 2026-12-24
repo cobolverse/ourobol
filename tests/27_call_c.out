@@ -1,0 +1,8 @@
+abs 0000000042
+RETURN-CODE 0000000042
+toupper 0000000065
+labs 0000000007
+inet_pton 0000000001
+address 0067310602
+inet_ntop **127.0.0.1
+getpid > 0

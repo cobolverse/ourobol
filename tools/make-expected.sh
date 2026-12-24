@@ -11,7 +11,10 @@ for src in "$ROOT"/tests/*.cob; do
     name=$(basename "$src" .cob)
     dir="$ROOT/build/expect/$name"
     rm -rf "$dir"; mkdir -p "$dir"
-    $COBC -x -o "$dir/prog" "$src" 2>&1 | grep -v -e FORTIFY -e 'previous def'
+    # tests/NAME.cobc: extra cobc flags (-fstatic-call for C calls)
+    cflags=
+    [ -f "${src%.cob}.cobc" ] && cflags=$(cat "${src%.cob}.cobc")
+    $COBC -x $cflags -o "$dir/prog" "$src" 2>&1 | grep -v -e FORTIFY -e 'previous def'
     (cd "$dir" && timeout 10 ./prog > "$ROOT/tests/$name.out"; echo $? > rc)
     if [ "$(cat "$dir/rc")" = 0 ]; then
         rm -f "$ROOT/tests/$name.rc"
