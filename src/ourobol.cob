@@ -10,8 +10,12 @@
       * Passes: LEX-ALL tokenizes the whole source, PARSE-*-DIV read
       * the first three divisions into tables, LAYOUT-DATA assigns
       * every item its byte offset, SCAN-PARAS numbers the paragraphs,
-      * and GEN-PROC walks the PROCEDURE DIVISION once, writing C as
-      * it goes. COBOL paragraphs have no locals and cannot recurse,
+      * and GEN-PROC walks the PROCEDURE DIVISION, writing C as it
+      * goes. It walks it twice: the first pass writes nothing and
+      * marks the items whose bytes the program looks at (EXPOSE);
+      * NAT-ITEMS then takes the other numbers out of ws and makes
+      * them plain C integers.
+      * COBOL paragraphs have no locals and cannot recurse,
       * so every helper talks through the scratch items below. Read
       * the comment above a paragraph before calling it.
       *----------------------------------------------------------------
@@ -100,6 +104,8 @@
       * cut to its digits), N and U COMP-5 and BINARY-CHAR and the
       * like (native byte order, signed and unsigned).
       * D-VT is the token of the VALUE clause, D-VN how many values.
+      * D-BYT "Y": the program looks at the item's bytes, or may.
+      * D-NAT "Y": it never does, so the item is a C integer.
       *---------------------------------------------------------------
        01 D-N                      PIC 9(5) VALUE 0.
        01 D-TABLE.
@@ -121,6 +127,8 @@
                10 D-LIN            PIC 9(6).
                10 D-SCL            PIC 99.
                10 D-USE            PIC X.
+               10 D-BYT            PIC X.
+               10 D-NAT            PIC X.
        01 WS-SIZE                  PIC 9(9) VALUE 0.
        01 LS-N                     PIC 99 VALUE 0.
        01 LS-TABLE.
@@ -467,6 +475,12 @@
       * item then wraps around below zero, where any other store takes
       * the absolute value, as in GnuCOBOL
        01 W-WRAP                   PIC X VALUE "N".
+      * GEN-ALL runs twice: 1 marks items, 2 writes the C
+       01 W-PASS                   PIC 9.
+       01 W-XP                     PIC 9(5).
+       01 W-NK                     PIC 9(5).
+       01 W-NI                     PIC 99.
+       01 W-SNAT                   PIC X.
        01 W-FMT                    PIC X(16).
        01 W-FP                     PIC 99.
        01 W-D2                     PIC 99.
@@ -525,13 +539,27 @@
            PERFORM PARSE-DATA-DIV
            PERFORM LAYOUT-DATA
            PERFORM SCAN-PARAS
+           MOVE 1 TO W-PASS
+           PERFORM GEN-ALL
+           PERFORM NAT-ITEMS
+           MOVE 2 TO W-PASS
            OPEN OUTPUT OUT-FILE
-           PERFORM GEN-PROLOGUE
-           PERFORM GEN-INIT
-           PERFORM GEN-PROC
+           PERFORM GEN-ALL
            CLOSE OUT-FILE
            MOVE 0 TO RETURN-CODE
            STOP RUN.
+      *
+       GEN-ALL.
+           MOVE 0 TO W-CURP
+           MOVE 0 TO W-CURS
+           MOVE 0 TO W-PIX
+           MOVE 0 TO W-RN
+           MOVE 0 TO W-TM
+           MOVE 0 TO W-SN
+           MOVE 0 TO SC-N
+           PERFORM GEN-PROLOGUE
+           PERFORM GEN-INIT
+           PERFORM GEN-PROC.
       *================================================================
       * Errors. Set ER-MSG; the line is CT-LIN.
       *================================================================
@@ -1131,10 +1159,14 @@
            IF OUT-L = 0
                MOVE SPACES TO OUT-REC
            ELSE
-               MOVE OUT-T(1:OUT-L) TO OUT-REC
+               IF W-PASS = 2
+                   MOVE OUT-T(1:OUT-L) TO OUT-REC
+               END-IF
                MOVE SPACES TO OUT-T(1:OUT-L)
            END-IF
-           WRITE OUT-REC
+           IF W-PASS = 2
+               WRITE OUT-REC
+           END-IF
            MOVE 0 TO OUT-L.
       * a whole line from W-LIT, at the current depth
        O-LINE.
@@ -1146,8 +1178,14 @@
            MOVE 0 TO OUT-L
            PERFORM O-W
            PERFORM O-NL.
-      * append pieces of R-GRP and S1-GRP
+      * append pieces of R-GRP and S1-GRP. O-RADR and O-S1ADR are for
+      * C that looks at the item's bytes; C that also gets the item's
+      * format, or only runs on DISPLAY items, uses O-RNUM and O-S1NUM
        O-RADR.
+           MOVE R-ITM TO W-XP
+           PERFORM EXPOSE
+           PERFORM O-RNUM.
+       O-RNUM.
            MOVE R-AL TO X-LEN
            MOVE R-ADR TO X-TXT
            PERFORM O-X.
@@ -1160,6 +1198,10 @@
            MOVE R-VAL TO X-TXT
            PERFORM O-X.
        O-S1ADR.
+           MOVE S1-ITM TO W-XP
+           PERFORM EXPOSE
+           PERFORM O-S1NUM.
+       O-S1NUM.
            MOVE S1-AL TO X-LEN
            MOVE S1-ADR TO X-TXT
            PERFORM O-X.
@@ -1186,7 +1228,7 @@
            END-IF.
       * address, length and sign of R, as C arguments
        O-RALS.
-           PERFORM O-RADR
+           PERFORM O-RNUM
            MOVE ",~" TO W-LIT
            PERFORM O-W
            PERFORM O-RLEN
@@ -1507,6 +1549,8 @@
            MOVE E-LVL TO D-LVL(D-N)
            MOVE 0 TO D-PAR(D-N)
            MOVE 0 TO D-OFF(D-N)
+           MOVE "N" TO D-BYT(D-N)
+           MOVE "N" TO D-NAT(D-N)
            MOVE 0 TO D-LEN(D-N)
            MOVE "G" TO D-CLS(D-N)
            MOVE 0 TO D-DIG(D-N)
@@ -1804,16 +1848,22 @@
            END-IF.
       * W-FMT := the format argument of numeric item W-FX for rt_gz,
       * rt_sz and the like: its sign flag when it is DISPLAY, else
-      * RT_P(digits,signed), RT_B(...) or RT_N(...)
+      * RT_P(digits,signed), RT_B(...) or RT_N(...). Outside ws it is
+      * RT_I(...) for DISPLAY and RT_J(...) for packed and BINARY
        FMT-OF.
            MOVE SPACES TO W-FMT
-           IF D-USE(W-FX) = "D"
+           IF D-USE(W-FX) = "D" AND D-NAT(W-FX) = "N"
                MOVE D-SGN(W-FX) TO W-FMT
            ELSE
-               EVALUATE D-USE(W-FX)
-                   WHEN "P"
+               EVALUATE TRUE
+                   WHEN D-USE(W-FX) = "D"
+                       MOVE "RT_I(" TO W-FMT
+                   WHEN D-NAT(W-FX) = "Y" AND
+                        (D-USE(W-FX) = "P" OR D-USE(W-FX) = "B")
+                       MOVE "RT_J(" TO W-FMT
+                   WHEN D-USE(W-FX) = "P"
                        MOVE "RT_P(" TO W-FMT
-                   WHEN "B"
+                   WHEN D-USE(W-FX) = "B"
                        MOVE "RT_B(" TO W-FMT
                    WHEN OTHER
                        MOVE "RT_N(" TO W-FMT
@@ -1832,6 +1882,112 @@
                ADD 1 TO W-FP
                MOVE ")" TO W-FMT(W-FP:1)
            END-IF.
+      *================================================================
+      * Numbers outside ws. An item whose bytes the program never sees
+      * (no REDEFINES, no group MOVE, no text comparison, ...) need not
+      * be digits: it becomes a C array n<item> of 1, 2, 4 or 8-byte
+      * integers, which the C compiler can keep in a register.
+      *================================================================
+      * item W-XP, or the item of condition name W-XP, needs its bytes
+       EXPOSE.
+           IF W-XP > 0
+               IF D-CLS(W-XP) = "C"
+                   MOVE D-PAR(W-XP) TO W-XP
+               END-IF
+               MOVE "Y" TO D-BYT(W-XP)
+           END-IF.
+      * after pass 1: D-NAT := Y for every number that can leave ws.
+      * What is true of a group is true of all that is in it.
+       NAT-ITEMS.
+           PERFORM VARYING W-DK FROM 1 BY 1 UNTIL W-DK > D-N
+               IF D-RED(W-DK) > 0
+                   MOVE "Y" TO D-BYT(W-DK)
+                   MOVE D-RED(W-DK) TO W-DR
+                   MOVE "Y" TO D-BYT(W-DR)
+               END-IF
+               IF D-PAR(W-DK) = 0 AND D-FIL(W-DK) > 0
+                   MOVE "Y" TO D-BYT(W-DK)
+               END-IF
+           END-PERFORM
+           PERFORM VARYING W-DK FROM 1 BY 1 UNTIL W-DK > D-N
+               MOVE D-PAR(W-DK) TO W-DP
+               IF W-DP > 0
+                   IF D-BYT(W-DP) = "Y"
+                       MOVE "Y" TO D-BYT(W-DK)
+                   END-IF
+               END-IF
+               IF D-CLS(W-DK) = "N" AND D-BYT(W-DK) = "N"
+                  AND D-DIG(W-DK) <= 18
+                   MOVE "Y" TO D-NAT(W-DK)
+               END-IF
+           END-PERFORM.
+      * W-NUM := the length in bytes of item W-FX, one occurrence
+       LEN-OF.
+           IF D-NAT(W-FX) = "N" OR D-USE(W-FX) = "N"
+              OR D-USE(W-FX) = "U"
+               MOVE D-LEN(W-FX) TO W-NUM
+           ELSE
+               EVALUATE TRUE
+                   WHEN D-DIG(W-FX) <= 2
+                       MOVE 1 TO W-NUM
+                   WHEN D-DIG(W-FX) <= 4
+                       MOVE 2 TO W-NUM
+                   WHEN D-DIG(W-FX) <= 9
+                       MOVE 4 TO W-NUM
+                   WHEN OTHER
+                       MOVE 8 TO W-NUM
+               END-EVALUATE
+           END-IF.
+      * W-NUM := how far apart the occurrences of dimension W-NK of
+      * DM-TABLE are, for item W-FX
+       STRIDE-OF.
+           IF D-NAT(W-FX) = "Y"
+               PERFORM LEN-OF
+               PERFORM VARYING W-NI FROM 1 BY 1 UNTIL W-NI >= W-NK
+                   MOVE DM-IX(W-NI) TO W-XP
+                   MULTIPLY D-OCC(W-XP) BY W-NUM
+               END-PERFORM
+           ELSE
+               MOVE DM-IX(W-NK) TO W-XP
+               MOVE D-LEN(W-XP) TO W-NUM
+           END-IF.
+      * append where item W-FX starts: "(ws + 12" or "(n34"
+       B-BASE.
+           IF D-NAT(W-FX) = "Y"
+               MOVE "(n" TO W-LIT
+               PERFORM B-W
+               MOVE W-FX TO W-NUM
+           ELSE
+               MOVE "(ws~+~" TO W-LIT
+               PERFORM B-W
+               MOVE D-OFF(W-FX) TO W-NUM
+           END-IF
+           PERFORM B-N.
+      * RT_ITEM(n34, bytes); for every item outside ws
+       DCL-NAT.
+           PERFORM VARYING W-FX FROM 1 BY 1 UNTIL W-FX > D-N
+               IF D-NAT(W-FX) = "Y"
+                   MOVE 0 TO OUT-L
+                   MOVE "RT_ITEM(n" TO W-LIT
+                   PERFORM O-W
+                   MOVE W-FX TO W-NUM
+                   PERFORM O-N
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM LEN-OF
+                   MOVE W-FX TO W-K
+                   PERFORM UNTIL W-K = 0
+                       IF D-OCC(W-K) > 0
+                           MULTIPLY D-OCC(W-K) BY W-NUM
+                       END-IF
+                       MOVE D-PAR(W-K) TO W-K
+                   END-PERFORM
+                   PERFORM O-N
+                   MOVE ");" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-NL
+               END-IF
+           END-PERFORM.
       * the PICTURE string in CT-TXT describes item D-N
        PARSE-PIC.
            MOVE 0 TO PC-X
@@ -2426,10 +2582,7 @@
            PERFORM ADVANCE
            MOVE 1 TO B-IX
            PERFORM B-CLR
-           MOVE "(ws~+~" TO W-LIT
-           PERFORM B-W
-           MOVE D-OFF(W-DI) TO W-NUM
-           PERFORM B-N
+           PERFORM B-BASE
            IF DM-N > 0
                IF CT-TXT NOT = "(" OR CT-TYP NOT = "P"
                    MOVE "subscript required" TO ER-MSG
@@ -2452,7 +2605,9 @@
                    PERFORM B-N
                    MOVE ")~*~" TO W-LIT
                    PERFORM B-W
-                   MOVE D-LEN(W-K) TO W-NUM
+                   MOVE W-PI TO W-FX
+                   MOVE W-J TO W-NK
+                   PERFORM STRIDE-OF
                    PERFORM B-N
                    SUBTRACT 1 FROM W-J
                END-PERFORM
@@ -2467,7 +2622,8 @@
            PERFORM B-TOX
            MOVE X-TXT TO R-ADR
            MOVE X-LEN TO R-AL
-           MOVE D-LEN(W-PI) TO W-NUM
+           MOVE W-PI TO W-FX
+           PERFORM LEN-OF
            PERFORM NUM-TO-TXT
            MOVE N-TXT TO R-LNX
            MOVE N-L TO R-NL
@@ -2503,6 +2659,8 @@
                    TO ER-MSG
                PERFORM FATAL
            END-IF
+           MOVE R-ITM TO W-XP
+           PERFORM EXPOSE
            PERFORM ADVANCE
            PERFORM PARSE-MINI
            MOVE M-TXT TO RS-TXT
@@ -2634,17 +2792,16 @@
                        END-IF
                        PERFORM MINI-NO-DIMS
                        MOVE 2 TO B-IX
-                       MOVE "rt_gz((ws~+~" TO W-LIT
+                       MOVE W-K TO W-FX
+                       MOVE "rt_gz(" TO W-LIT
                        PERFORM B-W
-                       MOVE D-OFF(W-K) TO W-NUM
-                       PERFORM B-N
+                       PERFORM B-BASE
                        MOVE "),~" TO W-LIT
                        PERFORM B-W
-                       MOVE D-LEN(W-K) TO W-NUM
+                       PERFORM LEN-OF
                        PERFORM B-N
                        MOVE ",~" TO W-LIT
                        PERFORM B-W
-                       MOVE W-K TO W-FX
                        PERFORM FMT-OF
                        MOVE W-FMT TO W-LIT
                        PERFORM B-W
@@ -3387,6 +3544,10 @@
            END-IF
            MOVE 5 TO B-IX
            PERFORM B-CLR
+           IF CT-TXT NOT = "NUMERIC" OR CL-CLS NOT = "N"
+               MOVE CL-ITM TO W-XP
+               PERFORM EXPOSE
+           END-IF
            IF CT-TXT = "NUMERIC"
                MOVE "rt_isnum(" TO W-LIT
            ELSE
@@ -3655,6 +3816,8 @@
            PERFORM B-W.
       * address, length of CL
        G-LADR.
+           MOVE CL-ITM TO W-XP
+           PERFORM EXPOSE
            MOVE CL-ADR TO X-TXT
            MOVE CL-AL TO X-LEN
            PERFORM B-X
@@ -3665,6 +3828,8 @@
            PERFORM B-X.
       * address, length of CR
        G-RADR.
+           MOVE CR-ITM TO W-XP
+           PERFORM EXPOSE
            MOVE CR-ADR TO X-TXT
            MOVE CR-AL TO X-LEN
            PERFORM B-X
@@ -3689,6 +3854,7 @@
            MOVE "];" TO W-LIT
            PERFORM O-W
            PERFORM O-NL
+           PERFORM DCL-NAT
            MOVE 0 TO OUT-L
            MOVE "static~struct~rt_file~rt_f[" TO W-LIT
            PERFORM O-W
@@ -3851,10 +4017,7 @@
            MOVE D-SCL(W-IK) TO R-SCL
            MOVE 1 TO B-IX
            PERFORM B-CLR
-           MOVE "(ws~+~" TO W-LIT
-           PERFORM B-W
-           MOVE D-OFF(W-IK) TO W-NUM
-           PERFORM B-N
+           PERFORM B-BASE
            MOVE DM-N TO W-J
            PERFORM UNTIL W-J = 0
                MOVE "~+~i" TO W-LIT
@@ -3863,8 +4026,8 @@
                PERFORM B-N
                MOVE "~*~" TO W-LIT
                PERFORM B-W
-               MOVE DM-IX(W-J) TO W-K
-               MOVE D-LEN(W-K) TO W-NUM
+               MOVE W-J TO W-NK
+               PERFORM STRIDE-OF
                PERFORM B-N
                SUBTRACT 1 FROM W-J
            END-PERFORM
@@ -3873,7 +4036,7 @@
            PERFORM B-TOX
            MOVE X-TXT TO R-ADR
            MOVE X-LEN TO R-AL
-           MOVE D-LEN(W-IK) TO W-NUM
+           PERFORM LEN-OF
            PERFORM NUM-TO-TXT
            MOVE N-TXT TO R-LNX
            MOVE N-L TO R-NL
@@ -3962,8 +4125,10 @@
                    MOVE ");" TO W-LIT
                    PERFORM O-W
       * a data item's text is read as GnuCOBOL reads it at run time;
-      * a literal's is copied, right-aligned, as cobc does
+      * a literal's is copied, right-aligned, as cobc does. Either can
+      * leave a DISPLAY item holding something that is not a number
                WHEN S1-AL > 0 AND (R-SCL NOT = 0 OR S1-KND = "D")
+                   PERFORM EXPOSE-DIGITS
                    MOVE "rt_mvanv(" TO W-LIT
                    PERFORM O-W
                    PERFORM O-RALS
@@ -3980,6 +4145,7 @@
                    MOVE ");" TO W-LIT
                    PERFORM O-W
                WHEN S1-AL > 0
+                   PERFORM EXPOSE-DIGITS
                    MOVE "rt_mvan(" TO W-LIT
                    PERFORM O-W
                    PERFORM O-RALS
@@ -3996,7 +4162,18 @@
                    PERFORM FATAL
            END-EVALUATE.
       *
+       EXPOSE-DIGITS.
+           IF R-USE = "D"
+               MOVE R-ITM TO W-XP
+               PERFORM EXPOSE
+           END-IF.
+      *
        GEN-MOVE-ALN.
+           MOVE "N" TO W-SNAT
+           IF S1-ITM > 0
+               MOVE S1-ITM TO W-XP
+               MOVE D-NAT(W-XP) TO W-SNAT
+           END-IF
            IF S1-SCL NOT = 0 AND (R-CLS NOT = "G" OR S1-KND NOT = "D")
                MOVE "a number with decimal places moved to alphanumeric"
                    TO ER-MSG
@@ -4037,7 +4214,7 @@
                    PERFORM O-W
                    PERFORM GEN-MOVE-ARGS
                WHEN S1-KND = "D" AND S1-CLS = "N" AND S1-RM = "N"
-                    AND S1-USE NOT = "D"
+                    AND (S1-USE NOT = "D" OR W-SNAT = "Y")
                    MOVE "rt_mvnx(" TO W-LIT
                    PERFORM O-W
                    PERFORM O-RADR
@@ -4046,7 +4223,7 @@
                    PERFORM O-RLEN
                    MOVE ",~" TO W-LIT
                    PERFORM O-W
-                   PERFORM O-S1ADR
+                   PERFORM O-S1NUM
                    MOVE ",~" TO W-LIT
                    PERFORM O-W
                    PERFORM O-S1LEN
@@ -4059,7 +4236,18 @@
                WHEN S1-KND = "D" AND S1-CLS = "N" AND S1-RM = "N"
                    MOVE "rt_mvna(" TO W-LIT
                    PERFORM O-W
-                   PERFORM GEN-MOVE-ARGS
+                   PERFORM O-RADR
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-RLEN
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-S1NUM
+                   MOVE ",~" TO W-LIT
+                   PERFORM O-W
+                   PERFORM O-S1LEN
+                   MOVE ");" TO W-LIT
+                   PERFORM O-W
                WHEN S1-AL > 0
                    MOVE "rt_mva(" TO W-LIT
                    PERFORM O-W
@@ -5565,6 +5753,9 @@
                PERFORM ADVANCE
                PERFORM PARSE-OPND
                PERFORM NEED-INT-ITEM
+      *        how much of the result it takes depends on its length
+               MOVE R-ITM TO W-XP
+               PERFORM EXPOSE
                PERFORM O-START
                MOVE "~~rt_sz(" TO W-LIT
                PERFORM O-W
@@ -5624,6 +5815,8 @@
                            TO ER-MSG
                        PERFORM FATAL
                    END-IF
+                   MOVE R-ITM TO W-XP
+                   PERFORM EXPOSE
                    MOVE R-ADR TO CF-PIECE
                    MOVE R-AL TO CF-PL
                WHEN OTHER
@@ -5677,6 +5870,11 @@
            END-IF.
       *
        DISPLAY-ONE.
+           MOVE "N" TO W-SNAT
+           IF R-ITM > 0
+               MOVE R-ITM TO W-XP
+               MOVE D-NAT(W-XP) TO W-SNAT
+           END-IF
            PERFORM O-START
            EVALUATE TRUE
                WHEN R-KND = "N"
@@ -5709,7 +5907,7 @@
                    MOVE "cannot DISPLAY that" TO ER-MSG
                    PERFORM FATAL
                WHEN R-KND = "D" AND R-CLS = "N" AND R-RM = "N"
-                    AND R-USE NOT = "D"
+                    AND (R-USE NOT = "D" OR W-SNAT = "Y")
                    MOVE "rt_dispd(" TO W-LIT
                    PERFORM O-W
                    PERFORM O-RALS
@@ -5739,7 +5937,7 @@
                     AND R-SGN = "1"
                    MOVE "rt_dispsn(" TO W-LIT
                    PERFORM O-W
-                   PERFORM O-RADR
+                   PERFORM O-RNUM
                    MOVE ",~" TO W-LIT
                    PERFORM O-W
                    PERFORM O-RLEN
@@ -5751,7 +5949,11 @@
                WHEN OTHER
                    MOVE "rt_disp(" TO W-LIT
                    PERFORM O-W
-                   PERFORM O-RADR
+                   IF R-CLS = "N" AND R-RM = "N"
+                       PERFORM O-RNUM
+                   ELSE
+                       PERFORM O-RADR
+                   END-IF
                    MOVE ",~" TO W-LIT
                    PERFORM O-W
                    PERFORM O-RLEN
@@ -5794,6 +5996,8 @@
                        MOVE "],~ws~+~" TO W-LIT
                        PERFORM O-W
                        MOVE F-DYN(W-FK) TO W-DK
+                       MOVE W-DK TO W-XP
+                       PERFORM EXPOSE
                        MOVE D-OFF(W-DK) TO W-NUM
                        PERFORM O-N
                        MOVE ",~" TO W-LIT
@@ -5847,6 +6051,8 @@
        GEN-FSTAT.
            IF F-STI(W-FK) > 0
                MOVE F-STI(W-FK) TO W-DI
+               MOVE W-DI TO W-XP
+               PERFORM EXPOSE
                PERFORM O-START
                MOVE "rt_setst(ws~+~" TO W-LIT
                PERFORM O-W
@@ -5915,6 +6121,8 @@
                        TO ER-MSG
                    PERFORM FATAL
                WHEN R-AL > 0 AND R-NL > 0
+                   MOVE R-ITM TO W-XP
+                   PERFORM EXPOSE
                    MOVE R-ADR TO X-TXT
                    MOVE R-AL TO X-LEN
                    PERFORM B-X
