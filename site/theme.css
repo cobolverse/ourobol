@@ -1,0 +1,39 @@
+@font-face { font-family: Cinzel; src: url(fonts/cinzel-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "EB Garamond"; src: url(fonts/eb-garamond-400.woff2) format("woff2"); font-display: swap; }
+:root {
+  color-scheme: dark;
+  --bg: #17110b; --fg: #f0e4cd; --dim: #b8a684; --tint: #2c2115; --card: #211810; --line: #4a3921; --accent: #e0a93b; --on-accent: #1b1206;
+  --code-bg: #100b07; --code-fg: #eadcc0; --kw: #e8b750; --str: #a9c98a; --num: #e39a78; --com: #927f5f; --mark: #55200f;
+  --display: Cinzel, Georgia, serif; --body: "EB Garamond", Georgia, serif;
+}
+body { font-size: 1.2rem; }
+h2 { font-size: clamp(1.6rem, 3.2vw, 2.4rem); }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: 2rem; padding-block: 1rem 4rem; }
+.hero h1 { font-size: clamp(2.3rem, 5vw, 4.1rem); }
+.snake { width: 100%; max-width: 620px; justify-self: center; display: block; overflow: visible; }
+.snake text { font: 11.5px var(--mono); fill: var(--accent); }
+.snake .r2 text { fill: #a87a29; } .snake .r3 text { fill: #6f5220; }
+.snake .turn { transform-origin: 300px 300px; animation: turn 240s linear infinite; }
+.snake .r2.turn { animation-direction: reverse; animation-duration: 320s; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+.bench { background: var(--card); border-block: 1px solid var(--line); }
+.bench .pane { height: 30rem; }
+.picker { margin-block: 1.4rem 1rem; }
+#said { min-height: 1.6em; font-family: var(--mono); font-size: .9rem; }
+#said.bad { color: #ff9a76; }
+.eat { margin-top: 2rem; padding-top: 1.6rem; border-top: 1px solid var(--line); }
+.eat output { display: block; margin-top: 1rem; font-size: 1.35rem; }
+.eat output b { color: var(--accent); font-weight: 400; }
+
+.chain { list-style: none; margin: 2.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6rem; }
+.chain li { border-top: 3px double var(--accent); padding-top: .9rem; }
+.chain h3 { font-size: 1.1rem; }
+.chain p { margin-block: .5rem 0; color: var(--dim); }
+.scope dt { font-family: var(--display); margin-top: 1.4rem; } .scope dd { margin: .3rem 0 0; }
+@media (max-width: 860px) {
+  .hero { grid-template-columns: minmax(0, 1fr); } .snake { max-width: 420px; }
+  .chain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bench .pane { height: 22rem; }
+}

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ourobol: a COBOL compiler written in COBOL, which compiles itself</title>
+<meta name="description" content="A self-hosting COBOL compiler. Run it in your browser, then feed it its own source and compare the C it writes, byte for byte.">
+<meta property="og:title" content="ourobol: the COBOL compiler that compiles itself">
+<meta property="og:description" content="Run it in your browser, then feed it its own source.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2317110b'/><circle cx='16' cy='16' r='9' fill='none' stroke='%23e0a93b' stroke-width='5' stroke-dasharray='48 9'/></svg>">
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<a class="skip" href="#try">Skip to the compiler</a>
+<header class="wrap top">
+  <a class="name" href="./">ourobol</a>
+  <a class="opt" href="#try">Try it</a>
+  <a class="opt" href="#how">How it bootstraps</a>
+  <a href="https://github.com/cobolverse/ourobol">GitHub</a>
+</header>
+<main>
+<div class="wrap hero">
+  <div>
+    <h1>A COBOL compiler that compiles itself</h1>
+    <p class="lead">ourobol is <span data-n="lines">thousands of</span> lines of COBOL that read COBOL and write C. One of the programs it can read is ourobol.</p>
+    <p class="row"><a class="btn go" href="#try">Compile something</a> <a class="btn" href="#eat">Feed it itself</a></p>
+  </div>
+  <svg class="snake" viewBox="0 0 600 600" role="img" aria-label="Rings made of ourobol's own source code">
+    <defs>
+      <path id="c1" d="M300 38 a262 262 0 1 1 -.1 0"/><path id="c2" d="M300 66 a234 234 0 1 1 -.1 0"/><path id="c3" d="M300 94 a206 206 0 1 1 -.1 0"/>
+    </defs>
+    <g class="r1 turn"><text><textPath href="#c1" textLength="1640"></textPath></text></g>
+    <g class="r2 turn"><text><textPath href="#c2" textLength="1464"></textPath></text></g>
+    <g class="r3 turn"><text><textPath href="#c3" textLength="1288"></textPath></text></g>
+  </svg>
+</div>
+
+<section class="bench" id="try">
+  <div class="wrap">
+    <h2>The compiler, in this page</h2>
+    <p>This is ourobol, compiled by ourobol, then built for WebAssembly. Edit the COBOL and it writes the C again. Anything outside its language stops it with a message that names the line.</p>
+    <div class="row picker"><label for="pick">Program</label> <select id="pick"></select></div>
+    <div class="cols">
+      <div class="pane"><header>prog.cob <span class="right">fixed format, columns 8 to 72</span></header><div id="src"></div></div>
+      <div class="pane"><header><span id="tab">ouro-out.c</span> <span class="right"><button class="btn s" id="view" type="button" hidden>Show its output</button></span></header><pre id="out" tabindex="0" aria-label="Generated C"></pre></div>
+    </div>
+    <p id="said" role="status">Loading the compiler…</p>
+
+    <div class="eat" id="eat">
+      <h2>Now feed it its own source</h2>
+      <p>Your browser compiles <code>src/ourobol.cob</code> with the ourobol above, then compares the C with the C that ourobol was built from. If they differ by a byte, one of the two compilers is wrong.</p>
+      <button class="btn go" id="self" type="button" disabled>Compile ourobol with ourobol</button>
+      <output id="selfsaid"></output>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How a compiler gets to compile itself</h2>
+    <ol class="chain">
+      <li><h3>Someone else's compiler</h3><p>gcobol 16 or GnuCOBOL builds <code>ourobol.cob</code>. Call the result stage 0.</p></li>
+      <li><h3>Stage 0 reads the source</h3><p>It translates <code>ourobol.cob</code> to C. A C compiler builds that: stage 1.</p></li>
+      <li><h3>Stage 1 reads it too</h3><p>ourobol, built by ourobol, translates the same file. The C must be what stage 0 wrote.</p></li>
+      <li><h3>A second opinion</h3><p>A stage 0 from the other COBOL compiler must lead to the same C. Two unrelated compilers then agree on what ourobol says.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap cols">
+    <div>
+      <h2>What it reads</h2>
+      <dl class="scope">
+        <dt>Data</dt><dd>Groups, <code>OCCURS</code>, <code>REDEFINES</code>, level 77, 78 and 88, zoned, packed and binary numbers laid out with GnuCOBOL's bytes.</dd>
+        <dt>Arithmetic</dt><dd>Exact 128-bit integers, and 38-digit scaled decimals with <code>ROUNDED</code> and <code>REMAINDER</code>.</dd>
+        <dt>Text and files</dt><dd><code>STRING</code>, <code>UNSTRING</code>, <code>INSPECT</code>, reference modification, line sequential files.</dd>
+        <dt>Not yet</dt><dd>It says so and stops. The list is in the <a href="https://github.com/cobolverse/ourobol/blob/main/docs/ROADMAP.md">roadmap</a>.</dd>
+      </dl>
+    </div>
+    <div>
+      <h2>Run it at home</h2>
+      <p>You need gcobol 16 or GnuCOBOL 3, a C compiler and make.</p>
+      <div class="pane"><pre>git clone https://github.com/cobolverse/ourobol
+cd ourobol
+make BOOT=cobc      # or plain make, for gcobol 16
+make test
+bin/ourobol prog.cob -o prog
+./prog</pre></div>
+      <p>The expected output of every test comes from GnuCOBOL. How the generated C works is in <a href="https://github.com/cobolverse/ourobol/blob/main/docs/DESIGN.md">DESIGN.md</a>.</p>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="end"><div class="wrap">
+  <p>Part of <a href="https://cobolverse.github.io/">cobolverse</a>. See also <a href="https://cobolverse.github.io/cobolc/">cobolc</a>, a C compiler written in COBOL, and <a href="https://cobolverse.github.io/cobolt/">cobolt</a>, which shows what ourobol and other compilers make of one program. <span class="dim">Built from <a data-commit></a>.</span></p>
+</div></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
