@@ -6,12 +6,14 @@
 #   make ddc        bootstrap with every compiler in BOOTS; all must agree
 #   make demand     what stops N crustsmith programs (docs/ROADMAP.md)
 #
-# BOOT picks the stage-0 compiler: gcobol (default), cobc.
+# BOOT picks the stage-0 compiler: gcobol (default), cobc, or cobasm with
+# COBASM=path/to/cobasm.py.
 
 CC      ?= cc
 CFLAGS  ?= -O2 -w
 GCOBOL  ?= gcobol-16
 COBC    ?= cobc
+COBASM  ?= ../cobasm/cobasm.py
 BOOT    ?= gcobol
 BOOTS   ?= gcobol cobc
 SRC     := src/ourobol.cob
@@ -28,6 +30,10 @@ $(B)/stage0-cobc: $(SRC)
 	@mkdir -p $(B)
 	$(COBC) -x -o $@ $(SRC) 2>&1 | grep -v -e FORTIFY -e 'previous def' || true
 	@test -x $@
+
+$(B)/stage0-cobasm: $(SRC)
+	@mkdir -p $(B)
+	python3 $(COBASM) -o $@ $(SRC)
 
 # Stage 1: stage 0 translates ourobol to C, and cc builds that.
 $(B)/stage1.c: $(B)/stage0-$(BOOT) $(SRC)

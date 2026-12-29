@@ -24,6 +24,9 @@ compile itself.
 - **Diverse double-compiling.** A stage 0 built by GnuCOBOL 3.2 writes the
   same C, byte for byte. Two unrelated COBOL compilers agree on what
   ourobol does to its own source (`make ddc`).
+- **[cobasm](https://github.com/cobolverse/cobasm) builds it too**, straight to x86-64
+  assembly, and its stage 0 leads to the same C. That bootstrap needs no COBOL compiler
+  but cobasm's one Python file: `make BOOT=cobasm`.
 - **cobol2rust and ferrobol** can't build ourobol yet. The features they
   need are tracked in their issues (see [Bootstrapping](#bootstrapping)).
 - **Tests:** `tests/*.cob`, with expected output from GnuCOBOL. gcobol 16
@@ -38,6 +41,7 @@ is that, as an image.
 ```
 make                      # bootstrap with gcobol 16, check the fixpoint
 make BOOT=cobc            # bootstrap with GnuCOBOL instead
+make BOOT=cobasm COBASM=path/to/cobasm.py   # or with cobasm (python3, as and ld)
 make test                 # tests/ through the self-built compiler
 make ddc                  # every bootstrap compiler must give the same C
 make demand CRUSTSMITH=path/to/crustsmith   # what stops crustsmith's programs
